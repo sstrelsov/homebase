@@ -270,19 +270,21 @@ To try a backup without touching production, restore it into a throwaway Postgre
 
 ## The Studio
 
-Everything the live game runs and stores belongs to `_stached`, a hidden service account made by `scripts/service-account.sh` (Security, below). It all lives in its home, `/Users/_stached`. The API listens only on 127.0.0.1, and Postgres only on Unix sockets.
+Everything the live game runs and stores belongs to `_stached`, a hidden service account made by `scripts/service-account.sh` (Security, below). It all lives in its home, `/Users/_stached`, except the logs. The API listens only on 127.0.0.1, and Postgres only on Unix sockets.
 
 | What | Where, in `/Users/_stached` |
 |---|---|
 | The checkout the API runs from | `dev/homebase` |
-| Settings, puzzles, tunnel token, logs | `.config/stached/` |
+| Settings, puzzles, tunnel token | `.config/stached/` |
 | Postgres data | `.config/stached/pg/` |
 | Backups | `backups/stached/` |
+| Logs, one per service | `/Library/Logs/stached/` (from before the move: `.config/stached/old-logs/`) |
 
 - **You work as `sstrelsov-personal`** (`ssh personal-studio`), the account's operator. It's in the `_stached` group, so it can read the logs and the checkout, and it runs anything as the account with `sudo -u _stached …`, without a password. `make deploy-stached`, `scripts/stached` and the backup pulls do that for you. Never run the account's code as yourself: your own checkout, `~/dev/homebase`, runs the puzzle CLI and the tester's side of it.
 - **Services:** LaunchDaemons `me.strelsov.stached.{postgres,api,tunnel,backup}` run as `_stached` and start at boot with nobody logged in. Install them, or re-install after changing `ops/install-daemons.sh`, with `ssh -t personal-studio 'sudo ~/dev/homebase/stached-api/ops/install-daemons.sh _stached'`. FileVault is on, so after a reboot nothing starts until the disk is unlocked.
-- **Files in `.config/stached/`:** `api.env` (the password, a generated session secret, the push keys, and settings), `puzzles.json`, `staged.json` (puzzles staged with the CLI) and its backups of `puzzles.json`, and `tunnel-token`, all mode 600, so only the account reads them. The logs, one per service, the group can read too.
+- **Files in `.config/stached/`:** `api.env` (the password, a generated session secret, the push keys, and settings), `puzzles.json`, `staged.json` (puzzles staged with the CLI) and its backups of `puzzles.json`, and `tunnel-token`, all mode 600, so only the account reads them.
 - **Postgres** is Homebrew's `postgresql@17`, run by the account on its own data. It takes no TCP. It listens on a socket in `/tmp`, which its tools use by default, and on one in its data folder, which only the account can enter, for the API (`DATABASE_URL=postgres://stached@localhost/stached?path=/Users/_stached/.config/stached/pg/.s.PGSQL.5432`). Both let in only `_stached`, as itself (the superuser) or as `stached`, the API's role, with no password: `ops/install-daemons.sh` writes `pg_hba.conf` and `pg_ident.conf`. So run its tools as the account: `sudo -u _stached psql -d stached`.
+- **Logs** are the account's to write and the group's to read, in a folder of root's: launchd may open them as root, so the account mustn't be able to swap one for a link to a system file.
 - **Health:** `curl -s http://127.0.0.1:3999/health` on the Studio, or `https://api.spencerstrelsov.com/health` from anywhere.
 - **The move:** until 2026-12-11 it all ran as `sstrelsov-personal`. `stached-api/ops/move-to-service-account.sh` moved it, and left the old database, stopped, in `/opt/homebrew/var/postgresql@17-before-_stached`. Delete that once you're happy.
 
@@ -305,7 +307,7 @@ Everything the live game runs and stores belongs to `_stached`, a hidden service
 
 | Symptom | Look at |
 |---|---|
-| "Lost the signal" in the game | `https://api.spencerstrelsov.com/health`; on the Studio, `launchctl print system/me.strelsov.stached.api` and `/Users/_stached/.config/stached/me.strelsov.stached.api.log` |
+| "Lost the signal" in the game | `https://api.spencerstrelsov.com/health`; on the Studio, `launchctl print system/me.strelsov.stached.api` and `/Library/Logs/stached/me.strelsov.stached.api.log` |
 | API up, public URL down | the tunnel log, `…stached.tunnel.log` |
 | API won't start | the API log: a failing migration, a broken `puzzles.json`, or Postgres down (`…stached.postgres.log`) |
 | Everyone signed out | `SESSION_SECRET` changed, or the database was reset |

@@ -3,9 +3,10 @@
 # Cloudflare tunnel and the nightly backup start at boot with nobody logged in
 # (a FileVault reboot leaves the Studio at the login window). They run as the
 # service account named, made by scripts/service-account.sh, from its home:
-# its checkout (dev/homebase), settings and logs (.config/stached), Postgres
-# data (.config/stached/pg) and backups (backups/stached). The API's
-# DATABASE_URL, in its api.env, goes through the data folder's socket:
+# its checkout (dev/homebase), settings (.config/stached), Postgres data
+# (.config/stached/pg) and backups (backups/stached). Their logs are in
+# /Library/Logs/stached. The API's DATABASE_URL, in its api.env, goes
+# through the data folder's socket:
 #   postgres://stached@localhost/stached?path=<home>/.config/stached/pg/.s.PGSQL.5432
 # Safe to re-run after changing this file:
 #   ssh -t personal-studio 'sudo ~/dev/homebase/stached-api/ops/install-daemons.sh _stached'
@@ -19,9 +20,19 @@ H=$(dscl . -read "/Users/$U" NFSHomeDirectory | awk '{print $2}')
 C=$H/.config/stached
 PG=/opt/homebrew/opt/postgresql@17/bin
 DATA=$C/pg
+LOGS=/Library/Logs/stached
 [ -f "$DATA/PG_VERSION" ] || { echo "No Postgres data in $DATA yet." >&2; exit 1; }
 
+# launchd may open a job's log as root, so the account must not be able to
+# swap its log for a link to a file only root may write. The logs sit in a
+# folder of root's, which the account (and its group, the operator) may only
+# read, and each is the account's to write.
+install -d -m 750 -o root -g "$U" "$LOGS"
+
 plist() { # label, program arguments (<string> lines), extra keys
+  touch "$LOGS/$1.log"
+  chown "$U:$U" "$LOGS/$1.log"
+  chmod 640 "$LOGS/$1.log"
   cat >"/Library/LaunchDaemons/$1.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -38,8 +49,8 @@ $2
     <key>PATH</key><string>$PG:/opt/homebrew/bin:/usr/bin:/bin</string>
     <key>LC_ALL</key><string>en_US.UTF-8</string>
   </dict>
-  <key>StandardOutPath</key><string>$C/$1.log</string>
-  <key>StandardErrorPath</key><string>$C/$1.log</string>
+  <key>StandardOutPath</key><string>$LOGS/$1.log</string>
+  <key>StandardErrorPath</key><string>$LOGS/$1.log</string>
 $3
 </dict>
 </plist>

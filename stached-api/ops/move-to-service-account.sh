@@ -18,10 +18,11 @@
 #    database into the account's backups, and stops the old Postgres.
 # 3. Restores the dump into a new Postgres that belongs to the account, in
 #    its home, and checks the counts and hashes match.
-# 4. Copies the settings, puzzles, tunnel token, logs and backups into its
-#    home, points the API at the new Postgres's private socket, installs the
-#    daemons as the account (install-daemons.sh), and waits for the health
-#    URL, here and through Cloudflare.
+# 4. Copies the settings, puzzles, tunnel token, backups and old logs into
+#    its home, points the API at the new Postgres's private socket, installs
+#    the daemons as the account (install-daemons.sh, which logs to
+#    /Library/Logs/stached), and waits for the health URL, here and through
+#    Cloudflare.
 #    If anything in 2-4 fails, or the run is interrupted, it puts the old
 #    daemons back on the old database, which it never changed, and the API
 #    comes back as it was.
@@ -153,6 +154,9 @@ move() {
   copy "$OLD_CONFIG" "$CONFIG"
   copy "$OLD_BACKUPS" "$BACKUPS"
   as_new chmod 750 "$CONFIG"
+  # Kept for their history: the daemons now log to /Library/Logs/stached.
+  as_new mkdir -p "$CONFIG/old-logs"
+  as_new find "$CONFIG" -maxdepth 1 -name '*.log' -exec mv {} "$CONFIG/old-logs/" \;
   as_new sed -i '' -e "s|^PUZZLES_FILE=.*|PUZZLES_FILE=$CONFIG/puzzles.json|" \
     -e "s|^DATABASE_URL=.*|DATABASE_URL=$DATABASE_URL|" "$CONFIG/api.env"
   as_new chmod 600 "$CONFIG/api.env"
@@ -160,8 +164,8 @@ move() {
   as_new grep -qxF "DATABASE_URL=$DATABASE_URL" "$CONFIG/api.env" || die "api.env has no DATABASE_URL"
   ! as_new grep -qF "$OLD_HOME" "$CONFIG/api.env" || die "api.env still names $OLD_HOME"
   "$REPO/stached-api/ops/install-daemons.sh" "$ACCOUNT"
-  healthy "$LOCAL" || die "the new API didn't come up (its log is me.strelsov.stached.api.log)"
-  healthy "$PUBLIC" || die "the new API is up, but not through Cloudflare (see me.strelsov.stached.tunnel.log)"
+  healthy "$LOCAL" || die "the new API didn't come up: /Library/Logs/stached/me.strelsov.stached.api.log"
+  healthy "$PUBLIC" || die "the new API is up, but not through Cloudflare: /Library/Logs/stached/me.strelsov.stached.tunnel.log"
   STOPPED=""
   rm -rf "$SAVED"
   say "   The API is back, as $ACCOUNT."
@@ -193,9 +197,10 @@ on_exit() {
   as_new mv "$CONFIG" "$failed"
   cp "$SAVED"/*.plist "$DAEMONS/"
   for name in postgres api tunnel backup; do start_daemon "$DAEMONS/me.strelsov.stached.$name.plist"; done
-  echo "move: the new setup's files and logs are in $failed; the old plists in $SAVED" >&2
+  echo "move: the new setup's files and database are in $failed, its logs in /Library/Logs/stached; the old plists in $SAVED" >&2
   if healthy "$LOCAL" && healthy "$PUBLIC"; then
-    echo "move: the old API is back, here and through Cloudflare. Nothing was lost: the old database was never changed." >&2
+    echo "move: the old API is back, here and through Cloudflare, on the old database, which the move never changed." >&2
+    echo "move: if the new API served anyone before this, their games are in $failed/pg." >&2
     echo "move: for the old puzzle CLI: git -C ~/dev/homebase checkout main" >&2
   else
     echo "move: the old API is NOT back: check launchctl print system/me.strelsov.stached.api" >&2
@@ -230,10 +235,10 @@ main() {
       failed=1
     fi
   done
-  if [ -z "$(lsof -nP -iTCP:5432 -sTCP:LISTEN -t || true)" ]; then
-    echo "  ok    nothing listens on TCP 5432 (Postgres takes sockets only)"
+  if [ -z "$(lsof -nP -a -u "$ACCOUNT" -c postgres -iTCP -sTCP:LISTEN -t || true)" ]; then
+    echo "  ok    its Postgres takes no TCP (sockets only)"
   else
-    echo "  FAIL  something listens on TCP 5432"
+    echo "  FAIL  its Postgres listens on TCP"
     failed=1
   fi
   healthy "$LOCAL" && echo "  ok    $LOCAL" || { echo "  FAIL  $LOCAL"; failed=1; }
