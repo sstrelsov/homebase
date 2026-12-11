@@ -17,10 +17,13 @@ export const MENU: Drink[][] = [
   [
     { name: "French 75", with: "with cognac" },
     { name: "Vodka Mule", with: "pear or regular" },
-    { name: "Dirty Martini" },
+    { name: "Dirty Martini", with: "with vodka" },
   ],
-  [{ name: "Skinny Margarita" }],
-  [{ name: "Fridge Cig" }, { name: "Affogato" }],
+  [{ name: "Skinny Margarita", with: "with tequila" }],
+  [
+    { name: "Fridge Cig", with: "Dirty Brew coffee vodka and Diet Coke" },
+    { name: "Affogato", with: "with Dirty Brew coffee vodka" },
+  ],
   [
     {
       name: "Shots",
