@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { Game } from "./game";
 
 const GUESTS = ["Ann", "Bo", "Cy", "Di", "Ed"];
@@ -18,13 +18,22 @@ function party(names = GUESTS, tasks = TASKS) {
   game.start(tasks);
   const token = (name: string) => tokens.get(name) ?? "";
   const me = (name: string) => game.me(token(name));
-  /** What each player still in hunts for: their target and task, by name. */
+  /** Each card still in play: its target, two tasks and pick, by holder. */
   const hunts = () =>
     Object.fromEntries(
       names.flatMap((name) => {
         const mine = me(name);
         return mine.state === "hunting"
-          ? [[name, { target: mine.target.name, task: mine.task }]]
+          ? [
+              [
+                name,
+                {
+                  target: mine.target.name,
+                  options: mine.options,
+                  task: mine.task,
+                },
+              ],
+            ]
           : [];
       }),
     );
@@ -32,14 +41,20 @@ function party(names = GUESTS, tasks = TASKS) {
     Object.fromEntries(
       Object.entries(hunts()).map(([name, hunt]) => [name, hunt.target]),
     );
+  /** `name` picks their card's first task, unless they have, and claims. */
+  const claim = (name: string) => {
+    const mine = me(name);
+    if (mine.state === "hunting" && !mine.task) game.pick(token(name), 1);
+    game.claim(token(name));
+  };
   /** The hunter of `name` says they got them, and `name` says yes. */
   const kill = (name: string) => {
     const hunter = Object.entries(targets()).find(([, t]) => t === name)?.[0];
-    game.claim(token(hunter ?? ""));
+    claim(hunter ?? "");
     game.answer(token(name), true);
     return hunter ?? "";
   };
-  return { game, token, me, hunts, targets, kill };
+  return { game, token, me, hunts, targets, claim, kill };
 }
 
 /** The players in ring order, from `start`, by following targets. */
@@ -97,63 +112,152 @@ describe("the ring", () => {
   });
 });
 
-describe("tasks", () => {
-  test("each player draws one of the host's, and every one's dealt before any repeats", () => {
+describe("cards", () => {
+  test("each draws two different tasks from the host's list, every one dealt as often", () => {
     const five = ["A", "B", "C", "D", "E"];
-    expect(
-      Object.values(party(GUESTS, five).hunts())
-        .map((h) => h.task)
-        .sort(),
-    ).toEqual(five);
+    const cards = Object.values(party(GUESTS, five).hunts());
     const counts = new Map<string, number>();
-    for (const { task } of Object.values(party().hunts()))
-      counts.set(task, (counts.get(task) ?? 0) + 1);
-    expect([...counts.keys()].sort()).toEqual([...TASKS].sort());
-    expect([...counts.values()].sort()).toEqual([1, 2, 2]);
+    for (const { options } of cards) {
+      expect(options[0]).not.toBe(options[1]);
+      for (const task of options) counts.set(task, (counts.get(task) ?? 0) + 1);
+    }
+    expect([...counts.keys()].sort()).toEqual(five);
+    expect([...counts.values()]).toEqual([2, 2, 2, 2, 2]);
+    for (const { options } of Object.values(party().hunts()))
+      expect(TASKS).toEqual(expect.arrayContaining(options));
   });
 
   test("are drawn at random", () => {
     const anns = new Set(
-      Array.from({ length: 40 }, () => party().hunts().Ann.task),
+      Array.from({ length: 40 }, () => party().hunts().Ann.options.join()),
     );
     expect(anns.size).toBeGreaterThan(1);
   });
 
-  test("are tidied, without the blank lines", () => {
-    const { hunts } = party(["Ann", "Bo"], ["  Hold   my drink ", "", "  "]);
-    expect(Object.values(hunts()).map((h) => h.task)).toEqual([
-      "Hold my drink",
-      "Hold my drink",
+  test("get the tasks tidied, without blank lines or repeats", () => {
+    const { hunts } = party(
+      ["Ann", "Bo"],
+      ["  Hold   my drink ", "", "Hold my drink", "Wave"],
+    );
+    for (const { options } of Object.values(hunts()))
+      expect([...options].sort()).toEqual(["Hold my drink", "Wave"]);
+  });
+
+  test("show no task until their holder picks one, for good", () => {
+    const { game, token, me } = party();
+    const card = me("Ann");
+    if (card.state !== "hunting") throw new Error("not hunting");
+    expect(card.task).toBe(null);
+    expect(() => game.pick(token("Ann"), 3)).toThrow("Pick 1 or 2");
+    game.pick(token("Ann"), 2);
+    expect(me("Ann")).toMatchObject({
+      options: card.options,
+      task: card.options[1],
+    });
+    expect(() => game.pick(token("Ann"), 1)).toThrow("You picked already");
+    expect(me("Ann")).toMatchObject({ task: card.options[1] });
+  });
+
+  test("need a pick before their holder can say they got their target", () => {
+    const { game, token, me } = party();
+    expect(() => game.claim(token("Ann"))).toThrow("Pick a task first");
+    game.pick(token("Ann"), 1);
+    game.claim(token("Ann"));
+    expect(me("Ann")).toMatchObject({ claimed: true });
+  });
+
+  test("can be picked only by a holder still in, in a game going on", () => {
+    const { game, token, kill } = party();
+    kill("Ann");
+    expect(() => game.pick(token("Ann"), 1)).toThrow("You're out");
+    const lobby = fresh();
+    lobby.setGuests(["Ann"]);
+    expect(() => lobby.pick(lobby.join("Ann").token, 1)).toThrow(
+      "The game hasn't started",
+    );
+  });
+
+  test("go to the hunter with a kill, who picks again, whatever the target picked", () => {
+    const { game, token, me, hunts, kill } = party(GUESTS, [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
     ]);
-  });
-
-  test("the hunter takes over their target's task with their target's target", () => {
-    const { hunts, kill } = party(GUESTS, ["A", "B", "C", "D", "E"]);
-    const before = hunts();
-    const victim = before.Ann.target;
+    const victim = hunts().Ann.target;
+    game.pick(token(victim), 2);
+    const theirs = hunts()[victim];
     kill(victim);
-    expect(hunts().Ann).toEqual(before[victim]);
+    expect(hunts().Ann).toEqual({ ...theirs, task: null });
+    game.pick(token("Ann"), 1);
+    expect(me("Ann")).toMatchObject({ task: theirs.options[0] });
   });
 
-  test("undo gives the hunter back the task they had", () => {
-    const { game, hunts, kill } = party(GUESTS, ["A", "B", "C", "D", "E"]);
+  test("come back with undo, as their hunter had picked", () => {
+    const { game, token, hunts, kill } = party(GUESTS, [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+    ]);
+    game.pick(token("Ann"), 2);
     const before = hunts();
     kill(before.Ann.target);
     kill(hunts().Ann.target);
     game.undo(lastKill(game));
     game.undo(lastKill(game));
     expect(hunts()).toEqual(before);
+    expect(hunts().Ann.task).toBe(before.Ann.options[1]);
   });
 
-  test("a start needs 1 to 100 tasks of 100 letters at most", () => {
+  test("go with a reset; the next game deals new ones", () => {
+    const { game, token, me, kill } = party();
+    game.pick(token("Bo"), 1);
+    kill("Cy");
+    game.reset();
+    expect(me("Bo")).toMatchObject({ state: "lobby" });
+    expect(game.host().players.every((p) => p.card === null)).toBe(true);
+    game.start(["Wave", "Bow"]);
+    expect(me("Bo")).toMatchObject({ state: "hunting", task: null });
+    const bo = me("Bo");
+    if (bo.state !== "hunting") throw new Error("not hunting");
+    expect([...bo.options].sort()).toEqual(["Bow", "Wave"]);
+  });
+
+  test("show on the host page: target, both tasks and the pick", () => {
+    const { game, token, hunts, kill } = party();
+    expect(fresh().host().players).toEqual([]);
+    game.pick(token("Ann"), 1);
+    const card = (name: string) =>
+      game.host().players.find((p) => p.name === name)?.card;
+    const ann = hunts().Ann;
+    expect(card("Ann")).toEqual({
+      target: ann.target,
+      options: ann.options,
+      task: ann.options[0],
+    });
+    expect(card(hunts().Bo.target)?.task ?? null).toBe(
+      hunts()[hunts().Bo.target].task,
+    );
+    kill(ann.target);
+    expect(card(ann.target)).toBe(null);
+  });
+
+  test("a start needs 2 to 100 different tasks of 100 letters at most", () => {
     const game = fresh();
     game.setGuests(["Ann", "Bo"]);
     game.join("Ann");
     game.join("Bo");
-    expect(() => game.start([" ", ""])).toThrow("Add at least 1 task");
-    expect(() => game.start(Array(101).fill("Wave"))).toThrow(
-      "100 tasks at most",
+    expect(() => game.start(["Wave", " ", "wave "])).not.toThrow();
+    game.reset();
+    expect(() => game.start(["Wave", " ", "Wave "])).toThrow(
+      "Add at least 2 tasks",
     );
+    expect(() =>
+      game.start(Array.from({ length: 101 }, (_, i) => `Wave ${i}`)),
+    ).toThrow("100 tasks at most");
     expect(() => game.start(["Wave", "x".repeat(101)])).toThrow(
       "Keep tasks to 100 letters",
     );
@@ -338,12 +442,12 @@ describe("selfies", () => {
 
 describe("claiming and answering", () => {
   test("on yes, the target is out and the hunter takes their target", () => {
-    const { game, token, me, targets } = party();
+    const { game, token, me, targets, claim } = party();
     const before = targets();
     const hunter = "Ann";
     const target = before[hunter];
 
-    game.claim(token(hunter));
+    claim(hunter);
     expect(me(hunter)).toMatchObject({ claimed: true });
     expect(me(target)).toMatchObject({ asked: hunter });
 
@@ -368,11 +472,11 @@ describe("claiming and answering", () => {
   });
 
   test("on no, nothing changes but the claim", () => {
-    const { game, token, me, targets } = party();
+    const { game, token, me, targets, claim } = party();
     const before = targets();
     const target = before.Ann;
-    game.claim(token(target)); // the target's own claim stays
-    game.claim(token("Ann"));
+    claim(target); // the target's own claim stays
+    claim("Ann");
     game.answer(token(target), false);
     expect(targets()).toEqual(before);
     expect(me("Ann")).toMatchObject({ claimed: false });
@@ -388,9 +492,9 @@ describe("claiming and answering", () => {
   });
 
   test("a claim goes with its hunter when they're out first", () => {
-    const { game, token, me, targets, kill } = party();
+    const { game, token, me, targets, claim, kill } = party();
     const target = targets().Ann;
-    game.claim(token("Ann"));
+    claim("Ann");
     kill("Ann");
     expect(me(target)).toMatchObject({ asked: null });
     expect(() => game.answer(token(target), true)).toThrow(
@@ -432,10 +536,10 @@ describe("undo", () => {
   });
 
   test("voids the hunter's claim on the target after", () => {
-    const { game, token, me, targets, kill } = party();
+    const { game, me, targets, claim, kill } = party();
     const hunter = kill("Ann");
     const next = targets()[hunter];
-    game.claim(token(hunter));
+    claim(hunter);
     game.undo(lastKill(game));
     expect(me(hunter)).toMatchObject({
       target: { name: "Ann" },
@@ -470,13 +574,13 @@ describe("reset", () => {
     expect(game.board().players).toHaveLength(GUESTS.length);
     expect(me("Ann")).toMatchObject({ state: "lobby", photo });
     expect(me("Bo").state).toBe("lobby");
-    game.start(["Wave"]);
+    game.start(["Wave", "Bow"]);
     expect(game.board()).toMatchObject({
       phase: "on",
       left: GUESTS.length,
       kills: [],
     });
-    expect(me("Bo")).toMatchObject({ state: "hunting", task: "Wave" });
+    expect(me("Bo")).toMatchObject({ state: "hunting", task: null });
   });
 });
 
@@ -499,9 +603,9 @@ describe("the winner", () => {
   });
 
   test("in a game of two, whoever answers yes first loses", () => {
-    const { game, token, me } = party(["Ann", "Bo"]);
-    game.claim(token("Ann"));
-    game.claim(token("Bo"));
+    const { game, token, me, claim } = party(["Ann", "Bo"]);
+    claim("Ann");
+    claim("Bo");
     game.answer(token("Bo"), true);
     expect(me("Ann").state).toBe("won");
     expect(game.board().winner).toBe("Ann");
@@ -554,16 +658,26 @@ describe("the leaderboard", () => {
   });
 });
 
+/** A database migrated up to `version` only, as an older server left it. */
+function migratedTo(version: number) {
+  const db = new Database(":memory:", { strict: true });
+  const dir = new URL("./migrations/", import.meta.url);
+  const files = readdirSync(dir)
+    .filter((file) => /^\d{4}_[\w-]+\.sql$/.test(file))
+    .sort()
+    .slice(0, version);
+  for (const file of files) db.run(readFileSync(new URL(file, dir), "utf8"));
+  db.run(`pragma user_version = ${version}`);
+  return db;
+}
+
+const version = (db: Database) =>
+  db.query<{ user_version: number }, []>("pragma user_version").get()
+    ?.user_version;
+
 describe("migrations", () => {
-  test("keep a game in play when the A/B test's columns go", () => {
-    const db = new Database(":memory:", { strict: true });
-    db.run(
-      readFileSync(
-        new URL("./migrations/0001_initial.sql", import.meta.url),
-        "utf8",
-      ),
-    );
-    db.run("pragma user_version = 1");
+  test("keep a game in play from the first schema, one task becoming both options, picked", () => {
+    const db = migratedTo(1);
     db.run("insert into photos (id, jpeg) values ('p', ?)", [JPEG]);
     db.run(
       `insert into players (id, name, web, token, look, photo, seat, task, claim, claims)
@@ -583,6 +697,7 @@ describe("migrations", () => {
       photo: "p",
       state: "hunting",
       target: { name: "Bo" },
+      options: ["Wave", "Wave"],
       task: "Wave",
       claimed: true,
     });
@@ -600,9 +715,22 @@ describe("migrations", () => {
     game.answer("bo", true);
     expect(game.me("ann")).toMatchObject({
       target: { name: "Cy" },
-      task: "Sing",
+      options: ["Sing", "Sing"],
+      task: null,
+    });
+    // Both kills undo to the cards from before, the old one's included.
+    game.undo(game.host().last?.id ?? 0);
+    expect(game.me("ann")).toMatchObject({
+      target: { name: "Bo" },
+      task: "Wave",
+    });
+    game.undo(game.host().last?.id ?? 0);
+    expect(game.me("cy")).toMatchObject({
+      target: { name: "Di" },
+      task: "Nod",
     });
     expect(() => game.join("ANN")).toThrow("That name is on another phone");
+    expect(version(db)).toBe(4);
     // Every reference points at a table that exists.
     const schema = db
       .query<{ sql: string }, []>("select sql from sqlite_master")
@@ -617,5 +745,29 @@ describe("migrations", () => {
       .map((row) => row.name);
     for (const [, table] of schema.matchAll(/references (\w+)/g))
       expect(tables).toContain(table);
+  });
+
+  test("move the Studio's game at version 3 to two tasks a card, keeping the guest list", () => {
+    const db = migratedTo(3);
+    db.run("insert into photos (id, jpeg) values ('p', ?)", [JPEG]);
+    db.run(
+      `insert into players (id, name, token, photo)
+       values (1, 'Ann Lee', 'ann', 'p'), (2, 'Bo', 'bo', null), (3, 'Cy', null, null)`,
+    );
+    const game = new Game(db);
+    expect(version(db)).toBe(4);
+    expect(game.host()).toMatchObject({
+      phase: "lobby",
+      players: [
+        { name: "Ann Lee", photo: "p", phone: true, card: null },
+        { name: "Bo", photo: null, phone: true, card: null },
+        { name: "Cy", photo: null, phone: false, card: null },
+      ],
+    });
+    game.start(TASKS);
+    const ann = game.me("ann");
+    if (ann.state !== "hunting") throw new Error("not hunting");
+    expect(ann).toMatchObject({ target: { name: "Bo" }, task: null });
+    expect(ann.options[0]).not.toBe(ann.options[1]);
   });
 });

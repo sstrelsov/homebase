@@ -14,6 +14,7 @@ import type {
   Me,
   Phase,
   Session,
+  Tasks,
 } from "../../assassin-api/views";
 import { client } from "../stached/api";
 
@@ -26,7 +27,7 @@ const website = client(
 const game = client("/api");
 
 // The answers' shapes come with the API, so the two can't drift apart.
-export type { Board, Face, Host, Me, Phase, Session };
+export type { Board, Face, Host, Me, Phase, Session, Tasks };
 
 /** This page is on the website, where the game itself can't be reached. */
 export const ON_WEBSITE = /(^|\.)spencerstrelsov\.com$/.test(location.hostname);
@@ -48,6 +49,9 @@ export const api = {
   /** Keeps a selfie, a JPEG, in place of any before it. */
   photo: (token: string, jpeg: Blob) =>
     game<{ photo: string }>("/photo", { token, body: jpeg }),
+  /** Picks one of the card's two tasks, 1 or 2, for good. */
+  pick: (token: string, pick: 1 | 2) =>
+    game<Me>("/pick", { token, body: { pick } }),
   /** "I got them": asks the target to say yes. */
   claim: (token: string) => game<Me>("/claim", { token, body: {} }),
   /** The target's answer to their hunter. */

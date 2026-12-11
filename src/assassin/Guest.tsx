@@ -127,9 +127,78 @@ const PhotoStep = ({
   );
 };
 
-/** What this phone opened last: a target and task, so a new one shows sealed. */
-const hunt = (me: Extract<Me, { state: "hunting" }>) =>
-  `${me.target.name}\n${me.task}`;
+type Hunting = Extract<Me, { state: "hunting" }>;
+
+/** The card this phone opened last, so a new one comes sealed. */
+const hunt = (me: Hunting) => [me.target.name, ...me.options].join("\n");
+
+/**
+ * The opened card: the target, large, and their two tasks to pick one from.
+ * Once picked, the one task, and "I got them".
+ */
+const Card = ({
+  me,
+  busy,
+  alert,
+  onPick,
+  onClaim,
+}: {
+  me: Hunting;
+  busy: boolean;
+  alert: ReactNode;
+  onPick: (pick: 1 | 2) => void;
+  onClaim: () => void;
+}) => {
+  const [choice, setChoice] = useState<1 | 2 | null>(null);
+  const option = (pick: 1 | 2) => (
+    <button
+      type="button"
+      aria-pressed={choice === pick}
+      onClick={() => setChoice(pick)}
+      className={css.option}
+    >
+      {me.options[pick - 1]}
+    </button>
+  );
+  return (
+    <Screen>
+      <div className={`${css.card} ${me.task ? "" : css.picking}`}>
+        <Portrait face={me.target} />
+        <span className={css.name}>{me.target.name}</span>
+        <div className={css.rule} />
+        {me.task ? (
+          <span className={css.task}>{me.task}</span>
+        ) : (
+          <div className={css.options}>
+            {option(1)}
+            <span className={css.or}>or</span>
+            {option(2)}
+          </div>
+        )}
+      </div>
+      {me.task ? (
+        <button
+          type="button"
+          disabled={busy || me.claimed}
+          onClick={onClaim}
+          className={css.button}
+        >
+          {me.claimed ? `Waiting for ${me.target.name}` : "I got them"}
+        </button>
+      ) : (
+        <button
+          type="button"
+          disabled={busy || !choice}
+          onClick={() => choice && onPick(choice)}
+          className={css.button}
+        >
+          {choice ? "Lock it in" : "Pick one"}
+        </button>
+      )}
+      {alert}
+    </Screen>
+  );
+};
 
 /** The signed-in guest's game, as it goes. */
 const Playing = ({ mine, signOut }: { mine: Session; signOut: () => void }) => {
@@ -231,23 +300,14 @@ const Playing = ({ mine, signOut }: { mine: Session; signOut: () => void }) => {
     );
 
   return (
-    <Screen>
-      <div className={css.card}>
-        <Portrait face={me.target} />
-        <span className={css.name}>{me.target.name}</span>
-        <div className={css.rule} />
-        <span className={css.task}>{me.task}</span>
-      </div>
-      <button
-        type="button"
-        disabled={busy || me.claimed}
-        onClick={() => act(() => api.claim(token))}
-        className={css.button}
-      >
-        {me.claimed ? `Waiting for ${me.target.name}` : "I got them"}
-      </button>
-      {alert}
-    </Screen>
+    <Card
+      key={hunt(me)}
+      me={me}
+      busy={busy}
+      alert={alert}
+      onPick={(pick) => act(() => api.pick(token, pick))}
+      onClaim={() => act(() => api.claim(token))}
+    />
   );
 };
 

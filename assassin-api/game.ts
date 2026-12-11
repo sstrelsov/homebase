@@ -2,16 +2,17 @@
 // them on a database in memory.
 //
 // The host types the guest list, and guests sign in by name. At the start,
-// the guests signed in to the game sit in one ring, shuffled, and each draws
-// a task from the host's list. Everyone hunts the next player still in, and
-// must get them to do their task. A hunter says they got their target, and
-// the target answers: on yes the target is out, and the hunter takes over the
-// target's target and task; on no nothing changes. Undo brings the last one
-// out back to their seat, and gives the hunter their old task back. The last
-// player in wins.
+// the guests signed in to the game sit in one ring, shuffled, and each gets a
+// card: their target, the next player still in, and two different tasks from
+// the host's list. They pick one of the two, for good, and must get their
+// target to do it. A hunter says they got their target, and the target
+// answers: on yes the target is out, and the hunter takes over the target's
+// card, its target and its two tasks, and picks again; on no nothing
+// changes. Undo brings the last one out back to their seat, and gives the
+// hunter back the card they had. The last player in wins.
 import type { Database } from "bun:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
-import type { Board, Face, Host, Me, Phase, Session } from "./views";
+import type { Board, Face, Host, Me, Phase, Session, Tasks } from "./views";
 
 /** A request the game turns down, with the HTTP status to answer it with. */
 export class Refusal extends Error {
@@ -23,7 +24,14 @@ export class Refusal extends Error {
   }
 }
 
-interface Player {
+/** A card's two tasks, and which one its holder picked: 1 or 2. */
+interface Card {
+  task1: string | null;
+  task2: string | null;
+  pick: number | null;
+}
+
+interface Player extends Card {
   id: number;
   name: string;
   /** The game's token, on the one phone signed in to the game. */
@@ -31,17 +39,15 @@ interface Player {
   photo: string | null;
   /** Null outside a game. */
   seat: number | null;
-  task: string | null;
   /** The target this player says they got, until the target answers. */
   claim: number | null;
 }
 
-interface Kill {
+/** A kill, with the hunter's card from before it (for undo). */
+interface Kill extends Card {
   id: number;
   hunter: number;
   target: number;
-  /** The hunter's task before they took the target's. */
-  task: string;
   at: number;
 }
 
@@ -82,6 +88,12 @@ function shuffle<T>(items: T[]): T[] {
     [out[i], out[j]] = [out[j], out[i]];
   }
   return out;
+}
+
+/** A card's tasks as players see them: both options, and the one picked. */
+function tasks(card: Card): Tasks {
+  const options: [string, string] = [card.task1 ?? "", card.task2 ?? ""];
+  return { options, task: card.pick ? options[card.pick - 1] : null };
 }
 
 const face = (player: Player): Face => ({
@@ -275,17 +287,17 @@ export class Game {
 
   /**
    * Starts a game with the guests signed in to it: shuffles them into one
-   * ring, and deals each a task from `tasks`, shuffled.
+   * ring, and deals each card two different tasks from `list`, shuffled.
    */
-  start(tasks: string[]) {
+  start(list: string[]) {
     const { guests, phase } = this.load();
     if (phase !== "lobby")
       throw new Refusal(409, "A game is on. Reset it first");
     const players = guests.filter((guest) => guest.token);
     if (players.length < 2)
       throw new Refusal(409, "At least 2 guests must sign in first");
-    const deck = shuffle(tidy(tasks));
-    if (!deck.length) throw new Refusal(400, "Add at least 1 task");
+    const deck = shuffle([...new Set(tidy(list))]);
+    if (deck.length < 2) throw new Refusal(400, "Add at least 2 tasks");
     if (deck.length > MAX_TASKS)
       throw new Refusal(400, `${MAX_TASKS} tasks at most`);
     const long = deck.find((task) => task.length > MAX_TASK);
@@ -294,11 +306,14 @@ export class Game {
 
     const seats = shuffle(players.map((_, i) => i));
     const seat = this.db.query(
-      "update players set seat = ?, task = ? where id = ?",
+      "update players set seat = ?, task1 = ?, task2 = ?, pick = null where id = ?",
     );
+    // Two tasks a card, in deck order, round again past its end: next to
+    // each other, so always two different ones.
+    const task = (i: number) => deck[i % deck.length];
     this.db.transaction(() => {
       for (const [i, player] of players.entries())
-        seat.run(seats[i], deck[i % deck.length], player.id);
+        seat.run(seats[i], task(2 * i), task(2 * i + 1), player.id);
     })();
   }
 
@@ -306,13 +321,27 @@ export class Game {
   reset() {
     this.db.transaction(() => {
       this.db.run("delete from kills");
-      this.db.run("update players set seat = null, task = null, claim = null");
+      this.db.run(
+        "update players set seat = null, task1 = null, task2 = null, pick = null, claim = null",
+      );
     })();
+  }
+
+  /** The holder of a card picks one of its two tasks, 1 or 2, for good. */
+  pick(token: string, pick: number) {
+    const { player } = this.inPlay(token);
+    if (pick !== 1 && pick !== 2) throw new Refusal(400, "Pick 1 or 2");
+    const { changes } = this.db.run(
+      "update players set pick = ? where id = ? and pick is null",
+      [pick, player.id],
+    );
+    if (!changes) throw new Refusal(409, "You picked already");
   }
 
   /** The hunter says they got their target, who's asked to answer. */
   claim(token: string) {
     const { player, alive } = this.inPlay(token);
+    if (!player.pick) throw new Refusal(409, "Pick a task first");
     this.db.run("update players set claim = ? where id = ?", [
       targetOf(alive, player).id,
       player.id,
@@ -321,7 +350,7 @@ export class Game {
 
   /**
    * The target answers their hunter: yes, they're out, and the hunter takes
-   * over their target and task; no, nothing changes.
+   * over their card, to pick from its two tasks again; no, nothing changes.
    */
   answer(token: string, yes: boolean) {
     const { player, alive } = this.inPlay(token);
@@ -336,21 +365,28 @@ export class Game {
         return;
       }
       this.db.run(
-        "insert into kills (hunter, target, task, at) values (?, ?, ?, ?)",
-        [hunter.id, player.id, hunter.task, Date.now()],
+        "insert into kills (hunter, target, task1, task2, pick, at) values (?, ?, ?, ?, ?, ?)",
+        [
+          hunter.id,
+          player.id,
+          hunter.task1,
+          hunter.task2,
+          hunter.pick,
+          Date.now(),
+        ],
       );
-      this.db.run("update players set task = ?, claim = null where id = ?", [
-        player.task,
-        hunter.id,
-      ]);
+      this.db.run(
+        "update players set task1 = ?, task2 = ?, pick = null, claim = null where id = ?",
+        [player.task1, player.task2, hunter.id],
+      );
       // The target's own claim is moot.
       this.db.run("update players set claim = null where id = ?", [player.id]);
     })();
   }
 
   /**
-   * Brings back the last one out, and gives their hunter back the task they
-   * had. `killId` is the kill the host saw last, so a kill since then is
+   * Brings back the last one out, and gives their hunter back the card they
+   * had, as they'd picked it. `killId` is the kill the host saw last, so a kill since then is
    * never undone by mistake.
    */
   undo(killId: number) {
@@ -362,10 +398,10 @@ export class Game {
       this.db.run("delete from kills where id = ?", [last.id]);
       // The hunter hunts the one brought back again, so a claim on the
       // target after is void.
-      this.db.run("update players set task = ?, claim = null where id = ?", [
-        last.task,
-        last.hunter,
-      ]);
+      this.db.run(
+        "update players set task1 = ?, task2 = ?, pick = ?, claim = null where id = ?",
+        [last.task1, last.task2, last.pick, last.hunter],
+      );
     })();
   }
 
@@ -415,14 +451,14 @@ export class Game {
       ...me,
       state: "hunting",
       target: face(target),
-      task: player.task ?? "",
+      ...tasks(player),
       claimed: player.claim === target.id,
       asked: huntedBy.claim === player.id ? huntedBy.name : null,
     };
   }
 
   host(): Host {
-    const { guests, kills, gotBy, phase, name } = this.load();
+    const { guests, kills, alive, gotBy, phase, name } = this.load();
     const last = kills.at(-1);
     return {
       phase,
@@ -431,6 +467,10 @@ export class Game {
         phone: guest.token !== null,
         playing: guest.seat !== null,
         gotBy: gotBy.has(guest.id) ? name(gotBy.get(guest.id) ?? 0) : null,
+        card:
+          phase === "on" && alive.includes(guest)
+            ? { target: targetOf(alive, guest).name, ...tasks(guest) }
+            : null,
       })),
       last: last
         ? { id: last.id, hunter: name(last.hunter), target: name(last.target) }

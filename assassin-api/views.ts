@@ -13,6 +13,15 @@ export interface Session {
  */
 export type Phase = "lobby" | "on" | "over";
 
+/**
+ * A card's two task options, and the one its holder picked, once they do.
+ * The pick is for good.
+ */
+export interface Tasks {
+  options: [string, string];
+  task: string | null;
+}
+
 /** A player as anyone sees them: `photo` is a selfie's id, if they took one. */
 export interface Face {
   name: string;
@@ -42,16 +51,14 @@ export type Me = Face &
     | /** Signed in after the start; they play the next game. */ {
         state: "late";
       }
-    | {
+    | (Tasks & {
         state: "hunting";
         target: Face;
-        /** What they must get their target to do. */
-        task: string;
         /** They said they got their target, who hasn't answered yet. */
         claimed: boolean;
         /** Their hunter, while they say they got them and they haven't answered. */
         asked: string | null;
-      }
+      })
     | { state: "out"; gotBy: string }
     | /** The last one in. */ { state: "won" }
   );
@@ -67,6 +74,8 @@ export interface Host {
     playing: boolean;
     /** Who got them, once they're out. */
     gotBy: string | null;
+    /** Their card, while they're still in a game going on. */
+    card: (Tasks & { target: string }) | null;
   })[];
   last: { id: number; hunter: string; target: string } | null;
 }

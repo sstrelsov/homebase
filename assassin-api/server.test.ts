@@ -128,7 +128,7 @@ describe("a party, start to finish", () => {
     expect(new Uint8Array(await image.arrayBuffer())).toEqual(JPEG);
 
     expect(
-      (await host("/start", { tasks: ["Hold my drink"] })).data.phase,
+      (await host("/start", { tasks: ["Hold my drink", "Wave"] })).data.phase,
     ).toBe("on");
     const me = async (name: string) =>
       (await api<Me>("/me", { token: phone(name) })).data;
@@ -138,9 +138,23 @@ describe("a party, start to finish", () => {
     };
     expect(await me("Ann")).toMatchObject({
       state: "hunting",
-      task: "Hold my drink",
+      options: expect.arrayContaining(["Hold my drink", "Wave"]),
+      task: null,
       photo,
     });
+    // Each card picks one of its two tasks, once.
+    const pick = (name: string) =>
+      api<Me>("/pick", { token: phone(name), body: { pick: 2 } });
+    const picked = await pick("Ann");
+    expect(picked.data).toMatchObject({
+      task: picked.data.state === "hunting" ? picked.data.options[1] : "",
+    });
+    expect((await pick("Ann")).data as unknown).toEqual({
+      error: "You picked already",
+    });
+    expect(
+      (await api("/pick", { token: phone("Ann"), body: { pick: "x" } })).data,
+    ).toEqual({ error: "Pick 1 or 2" });
 
     // Ann gets her target, who says no, then yes.
     const first = await targetOf("Ann");
@@ -173,6 +187,11 @@ describe("a party, start to finish", () => {
     // Ann takes everyone, one target at a time.
     for (let left = 4; left > 1; left--) {
       const target = await targetOf("Ann");
+      // After the undo her card comes back picked; each card she takes
+      // over comes unpicked.
+      const mine = await me("Ann");
+      if (left < 4) expect(mine).toMatchObject({ task: null });
+      if (mine.state === "hunting" && !mine.task) await pick("Ann");
       await api("/claim", { token: phone("Ann"), body: {} });
       const answer = await api<Me>("/answer", {
         token: phone(target),

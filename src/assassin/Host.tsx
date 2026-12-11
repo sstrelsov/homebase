@@ -95,6 +95,13 @@ function status(host: HostView): [string, string | null] {
 
 /** A guest's state, in a few words. */
 function standing(guest: Guest, host: HostView) {
+  if (guest.card)
+    return (
+      <span className={css.in}>
+        Hunting {guest.card.target}
+        {guest.card.task === null && " · not picked yet"}
+      </span>
+    );
   if (guest.playing) {
     if (guest.gotBy)
       return <span className={css.gotten}>{guest.gotBy} got them</span>;
@@ -112,7 +119,29 @@ function standing(guest: Guest, host: HostView) {
   );
 }
 
-/** Every guest: their photo, whether they're signed in, and in or out. */
+/** A player's card: its two tasks, with the one they picked marked. */
+const CardTasks = ({ card }: { card: NonNullable<Guest["card"]> }) => {
+  const line = (option: string) => (
+    <li
+      className={
+        card.task === null ? "" : option === card.task ? css.picked : css.passed
+      }
+    >
+      {option}
+    </li>
+  );
+  return (
+    <ul className={css.picks}>
+      {line(card.options[0])}
+      {line(card.options[1])}
+    </ul>
+  );
+};
+
+/**
+ * Every guest: their photo, whether they're signed in, in or out, and the
+ * card of each player still in.
+ */
 const Guests = ({
   host,
   busy,
@@ -129,6 +158,7 @@ const Guests = ({
         <div className={css.who}>
           <b>{guest.name}</b>
           {standing(guest, host)}
+          {guest.card && <CardTasks card={guest.card} />}
         </div>
         {guest.phone && (
           <button
@@ -200,7 +230,7 @@ const Lobby = ({
     <>
       <button
         type="button"
-        disabled={busy || signedIn < 2 || !lines(tasks).length}
+        disabled={busy || signedIn < 2 || new Set(lines(tasks)).size < 2}
         onClick={() => onStart(lines(tasks))}
         className={css.button}
       >
@@ -229,7 +259,7 @@ const Lobby = ({
       </Lines>
       <Lines
         label="Tasks"
-        hint="One per line. Each player gets one at random."
+        hint="One per line, at least 2. Each card gets two at random, and its holder picks one."
         value={tasks}
         onChange={(next) => {
           setTasks(next);

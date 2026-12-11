@@ -18,10 +18,9 @@ const Menu = ({ foot, wifi }: { foot?: ReactNode; wifi?: boolean }) => (
   <Paper foot={foot}>
     <h1 className={css.carte}>{MENU_TITLE}</h1>
     <p className={css.subtitle}>{MENU_SUBTITLE}</p>
-    {MENU.map((section) => (
-      <section key={section.title}>
-        <h2 className={css.section}>{section.title}</h2>
-        {section.drinks.map((drink) => (
+    {MENU.map((group) => (
+      <section key={group[0].name} className={css.group}>
+        {group.map((drink) => (
           <p key={drink.name} className={css.item}>
             <b>{drink.name}</b>
             {drink.with && <span>{drink.with}</span>}

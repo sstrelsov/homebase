@@ -252,6 +252,9 @@ export function serveGame(options: {
         return Response.json(game.join(data.name));
       case "GET /me":
         return Response.json(game.me(token));
+      case "POST /pick":
+        game.pick(token, Number(data.pick));
+        return Response.json(game.me(token));
       case "POST /claim":
         game.claim(token);
         return Response.json(game.me(token));

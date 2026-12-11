@@ -454,6 +454,45 @@ button.envelope {
   margin: 0.75em auto;
 }
 
+/* Before the pick, a smaller portrait leaves room for the two tasks */
+.card.picking .portrait {
+  width: 44%;
+}
+
+.options {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+}
+
+.option {
+  padding: 0.55em 0.7em;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  font: italic 500 1.3em / 1.2 var(--serif);
+  cursor: pointer;
+}
+
+.option[aria-pressed="true"] {
+  border-color: var(--ink);
+  outline: 1px solid var(--ink);
+  outline-offset: -0.3em;
+  background: var(--paper);
+}
+
+.option:focus-visible {
+  outline: 2px solid var(--bordeaux);
+  outline-offset: 2px;
+}
+
+.or {
+  margin: 0.3em 0;
+  font-style: italic;
+  color: var(--muted);
+}
+
 .task {
   font-style: italic;
   font-size: 1.5em;
@@ -473,22 +512,28 @@ button.envelope {
   color: var(--muted);
 }
 
-.section {
-  margin: 1.3em 0 0.5em;
-  font-size: 0.78em;
-  font-weight: 600;
-  letter-spacing: 0.3em;
-  text-transform: uppercase;
+/* A group of drinks, with a dotted ornament above it */
+.group {
+  margin-top: 1em;
+}
+
+.group::before {
+  content: "· · ·";
+  display: block;
+  margin-bottom: 0.9em;
+  letter-spacing: 0.5em;
+  text-indent: 0.5em;
+  color: var(--muted);
 }
 
 .item {
-  margin: 0 0 0.6em;
+  margin: 0 0 0.8em;
 }
 
 .item b {
   display: block;
   font-weight: 600;
-  font-size: 1.2em;
+  font-size: 1.5em;
   letter-spacing: 0.06em;
   font-variant: small-caps;
 }
@@ -497,7 +542,7 @@ button.envelope {
   display: block;
   font-style: italic;
   color: var(--muted);
-  font-size: 1.05em;
+  font-size: 1.15em;
   line-height: 1.2;
 }
 
@@ -764,7 +809,7 @@ button.envelope {
   border-top: 1px solid var(--line);
 }
 
-.rows li {
+.rows > li {
   display: flex;
   align-items: center;
   gap: 0.7em;
@@ -804,6 +849,36 @@ button.envelope {
 
 .who .gotten {
   color: var(--bordeaux);
+}
+
+/* A player's two tasks on the host page, the picked one marked */
+.picks {
+  margin: 0.2em 0 0;
+  padding: 0;
+  list-style: none;
+  font-style: italic;
+  font-size: 1.05em;
+  line-height: 1.25;
+  color: var(--muted);
+}
+
+.picks li::before {
+  content: "· ";
+}
+
+.picks .picked {
+  color: var(--ink);
+}
+
+.picks .picked::before {
+  content: "✓ ";
+  font-style: normal;
+  color: var(--bordeaux);
+}
+
+.picks .passed {
+  text-decoration: line-through;
+  text-decoration-color: var(--line);
 }
 
 /* A small action in a row, like signing a phone out */

@@ -1,13 +1,13 @@
 # 27: the party game
 
-Assassin for Spencer's birthday. Each guest secretly hunts one other guest and has a task, such as "Get them to hold your drink". Get your target to do your task, and they confirm: they're out, and you take over their target and their task. The last one left wins. Spencer explains the rules in person, so the pages carry as few words as they can.
+Assassin for Spencer's birthday. Each guest gets a card: one other guest to hunt, and two tasks, such as "Get them to hold your drink", to pick one from. Get your target to do your task, and they confirm: they're out, and you take over their card. The last one left wins. Spencer explains the rules in person, so the pages carry as few words as they can.
 
 The game runs only on Spencer's home Wi-Fi, served straight from the Mac Studio. The website, `spencerstrelsov.com/27`, has only sign-in by name and the drink menu.
 
 | Page | Where |
 |---|---|
 | Sign in, then the drink menu, with a note that the game needs the home Wi-Fi | `https://spencerstrelsov.com/27` |
-| Sign in, add a photo, open your envelope: your target and your task | `http://192.168.4.56:2727/27` (the TV's QR code) |
+| Sign in, add a photo, open your envelope: your target, and your task to pick | `http://192.168.4.56:2727/27` (the TV's QR code) |
 | Drink menu, on either side | `/27/drinks` |
 | Leaderboard for the TV | `/27/tv` |
 | Host page (password), and Spencer's home-screen app | `/27/host`, and `https://studio.<tailnet>.ts.net:8427/27/host` from anywhere on the tailnet |
@@ -30,7 +30,7 @@ phone ─► spencerstrelsov.com/27              phone ─► http://192.168.4.5
 |---|---|
 | Pages | `src/pages/Assassin.tsx` (the routes' chunk); in `src/assassin/`: `Guest.tsx` (sign-in, photo, envelope, card), `Menu.tsx` (the drink menu, and the website's page), `Tv.tsx`, `Host.tsx`, and `Paper.tsx` (the look every page shares) |
 | The look | `src/assassin/assassin.module.css` |
-| Drink menu | `src/assassin/drinks.ts`, the one file to edit |
+| Drink menu | `src/assassin/drinks.ts`, the one file to edit: Spencer's list, in groups |
 | Starter tasks | `src/assassin/tasks.ts`; the host page starts from them and can change them before a game |
 | The host's home-screen app | `public/27/host/manifest.json`, the icon `public/images/party27-host-v1-*.png` (drawn from `assassin-api/icon.html`), and the tags `vite.config.mts` writes into `build/27/host/index.html` |
 | Server | `assassin-api/server.ts` (dependency-free Bun): both ports |
@@ -45,10 +45,11 @@ phone ─► spencerstrelsov.com/27              phone ─► http://192.168.4.5
 - **The host lists the guests.** On `/27/host`, Spencer signs in with the host password and types the guests' names, one per line. A name can't be on the list twice (case, spacing and curly apostrophes don't count). Editing the list later keeps everyone still on it as they were.
 - **Guests sign in by name.** A guest types their name as Spencer typed it; case, extra spaces and an iPhone's curly apostrophe don't matter. On the website any phone can sign in, for the drink menu. In the game each name works on one phone, which stays signed in; the host page's Sign out frees that name so the guest can sign in on another phone.
 - **A photo at the first game sign-in, required.** Take photo opens the camera (`<input capture="user">`) and Choose photo the photo library. The page shrinks it to 512 pixels and re-encodes it through a canvas, which turns it upright and drops its EXIF data, location included. The server keeps only a JPEG (it checks the first bytes) of 300 KB at most, in the game's database. It shows on the TV, on the host page and on the card of whoever hunts that guest.
-- **The host starts a game** with the guests signed in to the game then; anyone later plays the next one. Everyone sits in one shuffled ring and hunts the next player still in. Each draws a task from the host's list, shuffled, and the list goes round again if there are more players than tasks.
-- **The envelope.** A guest sees a sealed envelope addressed to them until the start. Then a tap opens it: the card shows their target's photo and name, large, and their task. Each new target comes in a new envelope.
-- **Claim and answer.** "I got them" asks the target "Did <hunter> get you?". Yes: the target is out, and the hunter takes over the target's target and task. No: nothing changes. A guest who is out sees who got them. The last one in sees that they won.
-- **Undo and end.** The host page undoes the last kill (the one it shows, so a kill made since is never undone by mistake), which gives the hunter their old task back. End the game goes back to setup; everyone stays signed in, with their photo. Undo, End the game and Sign out each ask first.
+- **The host starts a game** with the guests signed in to the game then; anyone later plays the next one. Everyone sits in one shuffled ring and hunts the next player still in. Each card holds its target and two different tasks from the host's list (at least 2, repeats dropped), shuffled; the list goes round again if there are more cards than tasks.
+- **The envelope and the pick.** A guest sees a sealed envelope addressed to them until the start. Then a tap opens it: the card shows their target's photo and name, large, and the two tasks. They pick one and tap Lock it in, for good; from then on the card shows only that task. Each new card comes in a new envelope.
+- **Claim and answer.** After the pick, "I got them" asks the target "Did <hunter> get you?". Yes: the target is out, and the hunter takes over the target's card, its target and its two tasks, and picks again, even if the target had picked. No: nothing changes. A guest who is out sees who got them. The last one in sees that they won.
+- **The host page shows each card** of the players still in: whom they hunt, both tasks, and the one they picked.
+- **Undo and end.** The host page undoes the last kill (the one it shows, so a kill made since is never undone by mistake), which gives the hunter back the card they had, as they'd picked it. End the game goes back to setup; everyone stays signed in, with their photo. Undo, End the game and Sign out each ask first.
 - **The leaderboard** (`/27/tv`) shows the guests signed in and a big QR code before a game; then how many are left, each player's photo and kills, the last five kills, and the winner. It checks for news every 4 seconds, as do the guests' pages and the host page, while they're on screen. Its QR code opens the game at the Studio's home Wi-Fi address, which the server finds itself (`GET /api/address`, from its first private IPv4 address that isn't Tailscale's), so the TV can open the board from either address.
 
 ## The look
