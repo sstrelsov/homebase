@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # `make phone`: play the site on your phone. Runs a throwaway Postgres, the
-# Stached API, and the dev server, puts them behind Tailscale Serve (HTTPS,
-# your tailnet only), and prints a QR code. Ctrl-C stops everything.
+# Stached API, the party game's API (on a throwaway SQLite file), and the dev
+# server, puts them behind Tailscale Serve (HTTPS, your tailnet only), and
+# prints a QR code. Ctrl-C stops everything.
 #
 # `make phone-preview` (--preview) serves a production build instead, with its
 # link-preview tags pointing at this Mac, so pasting the link into iMessage on
@@ -30,6 +31,9 @@ PG_PORT=5499
 # vite.config.mts proxies /stached-api here. On the Studio the live API has
 # 3999, so pick another there: STACHED_API_PORT=3998 make phone.
 export STACHED_API_PORT="${STACHED_API_PORT:-3999}"
+# The party game's two ports (the live game on the Studio has 3927 and 2727):
+# vite.config.mts proxies /assassin-api to the website's and /api to the game's.
+export ASSASSIN_API_PORT=3926 ASSASSIN_GAME_PORT=2726
 WEB_PORT=5190
 HTTPS_PORT=8443
 DATA=.phone
@@ -47,6 +51,12 @@ if nc -z 127.0.0.1 "$STACHED_API_PORT" 2>/dev/null; then
   echo "       Pick another port with STACHED_API_PORT=3998." >&2
   exit 1
 fi
+for port in "$ASSASSIN_API_PORT" "$ASSASSIN_GAME_PORT"; do
+  if nc -z 127.0.0.1 "$port" 2>/dev/null; then
+    echo "phone: something already listens on :$port (another make phone run?)." >&2
+    exit 1
+  fi
+done
 if tailscale serve status --json 2>/dev/null | grep -q "\"$HTTPS_PORT\""; then
   echo "phone: Tailscale already serves :$HTTPS_PORT." >&2
   echo "       Free it with: tailscale serve --https=$HTTPS_PORT off" >&2
@@ -114,9 +124,16 @@ $(bun stached-api/cli.ts vapid-keys)
 ENV
 # Sourced, not --env-file, so these win over anything set in your shell.
 (cd stached-api && set -a && . "../$DATA/api.env" && exec bun server.ts) &
+# The party game at /27: a fresh game every run, host password admin. Its
+# game port stays on loopback; Tailscale Serve reaches it through Vite.
+rm -f "$DATA"/assassin.sqlite*
+(cd assassin-api && DATABASE_FILE="../$DATA/assassin.sqlite" ADMIN_PASSWORD=admin \
+  ALLOWED_ORIGINS="http://localhost:$WEB_PORT" PORT="$ASSASSIN_API_PORT" \
+  GAME_PORT="$ASSASSIN_GAME_PORT" GAME_HOST=127.0.0.1 exec bun server.ts) &
 if [ -n "$PREVIEW" ]; then
   echo "phone: building with link previews pointing at $site"
-  STACHED_SITE="$site" VITE_STACHED_API=/stached-api bun run build >/dev/null
+  STACHED_SITE="$site" VITE_STACHED_API=/stached-api VITE_ASSASSIN_API=/assassin-api \
+    bun run build >/dev/null
   node_modules/.bin/vite preview --host 127.0.0.1 --port "$WEB_PORT" --strictPort &
 else
   node_modules/.bin/vite --host 127.0.0.1 --port "$WEB_PORT" --strictPort --logLevel warn &
@@ -132,4 +149,5 @@ bunx qrcode --small "$url"
 echo "  $url"
 echo "  Tailscale on, password $PASSWORD (admin page: name admin, password admin). Ctrl-C to stop."
 echo "  Puzzle CLI on this run: STACHED_ENV=$DATA/api.env scripts/stached list"
+echo "  Party game: $site/27, host page $site/27/host (password admin), TV $site/27/tv"
 wait

@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["src/**", "stached-api/**"]
+    "includes": ["src/**", "stached-api/**", "assassin-api/**"]
   },
   "formatter": {
     "enabled": true,

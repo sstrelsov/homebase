@@ -1,0 +1,22 @@
+{
+  "id": "/27/host",
+  "name": "27 Host",
+  "short_name": "27 Host",
+  "start_url": "/27/host",
+  "scope": "/27/host",
+  "display": "standalone",
+  "background_color": "#f6efe2",
+  "theme_color": "#f6efe2",
+  "icons": [
+    {
+      "src": "/images/party27-host-v1-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/images/party27-host-v1-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

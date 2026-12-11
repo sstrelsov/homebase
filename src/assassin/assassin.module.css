@@ -1,0 +1,932 @@
+/* The party game's one look, "L'Appartement 1F": a French bakery's menu card.
+   Fine serif type (Cormorant Garamond, and Pinyon Script for handwriting),
+   cream paper, ink, a bordeaux wax seal, and lots of room. Paper.tsx loads
+   the fonts. The paper's color is also in Paper.tsx (PAPER), vite.config.mts
+   and public/27/host/manifest.json. */
+.paper {
+  --paper: #f6efe2;
+  --card: #fffaf2;
+  --ink: #2a2019;
+  --muted: #8a7a66;
+  --line: #cdbfa7;
+  --bordeaux: #8c2b2b;
+  --serif: "Cormorant Garamond", Georgia, serif;
+  --script: "Pinyon Script", cursive;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  padding: 12px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 500 16px / 1.3 var(--serif);
+  font-variant-numeric: lining-nums;
+}
+
+/* The card's double rule, inset from the edge */
+.sheet {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  max-width: 30em;
+  margin: 0 auto;
+  padding: 2.4em 1.6em 1.4em;
+  border: 1px solid var(--line);
+  outline: 1px solid var(--line);
+  outline-offset: -0.35em;
+  text-align: center;
+}
+
+.house {
+  margin: 0;
+  font-size: 0.82em;
+  font-weight: 600;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+}
+
+.rule {
+  flex: none;
+  width: 2.6em;
+  height: 1px;
+  margin: 1.1em auto;
+  background: var(--ink);
+}
+
+/* Small caps, for labels */
+.sc {
+  font-size: 0.8em;
+  font-weight: 600;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.num {
+  margin: 0.1em 0 0;
+  font: italic 300 7.4em / 0.9 var(--serif);
+  /* After the shorthand, which resets it */
+  font-variant-numeric: lining-nums;
+  letter-spacing: -0.02em;
+}
+
+.title {
+  margin: 0.1em 0 0;
+  font: italic 400 2.7em / 1.05 var(--serif);
+  overflow-wrap: anywhere;
+}
+
+/* Handwriting: a guest's name on their portrait and envelope */
+.script {
+  font: 400 2.6em / 1.1 var(--script);
+  overflow-wrap: anywhere;
+}
+
+/* What fills the middle of a screen, centered on it */
+.middle {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 1em 0;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  margin-top: 3em;
+}
+
+.input {
+  width: 100%;
+  height: 2.2em;
+  border: 0;
+  border-bottom: 1px solid var(--ink);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font: italic 500 1.6em var(--serif);
+  text-align: center;
+  outline: none;
+}
+
+.input::placeholder {
+  color: rgb(42 32 25 / 30%);
+}
+
+.button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 72%;
+  min-height: 3em;
+  margin: 2.4em auto 0;
+  padding: 0.4em 1em;
+  border: 1px solid var(--ink);
+  background: transparent;
+  color: var(--ink);
+  font: 600 0.95em var(--serif);
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.button + .button {
+  margin-top: 0.9em;
+}
+
+.button:disabled,
+.button:has(input:disabled) {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.button:focus-visible,
+.button:has(input:focus-visible),
+.link:focus-visible {
+  outline: 2px solid var(--bordeaux);
+  outline-offset: 2px;
+}
+
+/* A file input inside its button-styled label */
+.button input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.form .button {
+  margin-top: 1.2em;
+}
+
+.error {
+  min-height: 1.3em;
+  margin: 0.9em 0 0;
+  font-style: italic;
+  font-size: 1.15em;
+  color: var(--bordeaux);
+}
+
+.note {
+  margin: 2em 0 0;
+  font-style: italic;
+  font-size: 1.15em;
+  color: var(--muted);
+}
+
+/* Small links at the foot of a page */
+.foot {
+  margin-top: auto;
+  padding-top: 2em;
+  font-style: italic;
+  font-size: 1.05em;
+  color: var(--muted);
+}
+
+.link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 0.2em;
+}
+
+.foot .link + .link {
+  margin-left: 1em;
+}
+
+/* A photo: a portrait in an oval frame, or a silhouette without one */
+.portrait {
+  position: relative;
+  flex: none;
+  aspect-ratio: 0.78;
+  overflow: hidden;
+  border-radius: 50%;
+  background: #e4d8c3;
+  box-shadow:
+    0 0 0 1px var(--ink),
+    0 0 0 0.3em var(--card),
+    0 0 0 calc(0.3em + 1px) var(--line);
+}
+
+.portrait img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: sepia(0.25);
+}
+
+.portrait svg {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 74%;
+  translate: -50% 0;
+  fill: rgb(42 32 25 / 22%);
+}
+
+.portrait.out {
+  filter: grayscale(1) opacity(0.55);
+}
+
+/* The photo step's empty portrait, and a guest's own at the end */
+.sitter {
+  width: 58%;
+}
+
+.title + .sitter {
+  margin-top: 1.6em;
+}
+
+.sitterName {
+  margin-top: 0.5em;
+}
+
+.sitterName + .button {
+  margin-top: 1.4em;
+}
+
+.end {
+  margin-top: 0.6em;
+}
+
+/* The envelope: ivory, a fine edge, a bordeaux wax seal, a handwritten name */
+.envelope {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1.42;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+button.envelope {
+  cursor: pointer;
+}
+
+.envBack {
+  position: absolute;
+  inset: 0;
+  background: #efe5d3;
+}
+
+.edge {
+  position: absolute;
+  inset: 0;
+  filter: drop-shadow(0 0 0.5px #b5a68c)
+    drop-shadow(0 0.6em 0.8em rgb(42 32 25 / 12%));
+}
+
+.envPocket {
+  position: absolute;
+  inset: 0;
+  background: #fbf6ec;
+  clip-path: polygon(0 0, 50% 50%, 100% 0, 100% 100%, 0 100%);
+}
+
+.pocket {
+  z-index: 3;
+}
+
+.flap {
+  z-index: 4;
+  transform-origin: top;
+  transition:
+    transform 0.5s ease-in,
+    z-index 0s 0.25s;
+}
+
+.envFlap {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 46%;
+  background: #f7f0e3;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
+.seal {
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  top: 46%;
+  display: grid;
+  place-items: center;
+  width: 2.9em;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border-radius: 48% 52% 50% 50% / 52% 47% 53% 48%;
+  background: radial-gradient(circle at 38% 34%, #b2443f, #8c2b2b 55%, #6d1f20);
+  box-shadow:
+    inset 0 0 0 0.28em rgb(0 0 0 / 12%),
+    0 0.1em 0.2em rgb(0 0 0 / 25%);
+  color: #f3d9c9;
+  font: italic 600 1.05em var(--serif);
+  transition: opacity 0.2s;
+}
+
+.addr {
+  position: absolute;
+  z-index: 5;
+  left: 0;
+  right: 0;
+  bottom: 5%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.addr .sc {
+  font-size: 0.7em;
+}
+
+.addr .script {
+  font-size: 2.5em;
+  line-height: 1;
+  color: var(--ink);
+}
+
+/* A name in large italics: a target's, or the winner's */
+.name {
+  font: italic 500 2.5em / 1.05 var(--serif);
+  overflow-wrap: anywhere;
+}
+
+/* The card inside, which slides out as the envelope opens */
+.inside {
+  position: absolute;
+  z-index: 1;
+  left: 5%;
+  right: 5%;
+  top: 6%;
+  height: 90%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25em;
+  padding: 0.6em;
+  background: var(--card);
+  border: 1px solid var(--line);
+  outline: 1px solid var(--line);
+  outline-offset: -0.3em;
+  box-shadow: 0 0.4em 1em rgb(42 32 25 / 12%);
+}
+
+.inside .portrait {
+  width: 26%;
+  margin-bottom: 0.4em;
+}
+
+.inside .name {
+  font-size: 1.7em;
+}
+
+.open .flap {
+  transform: rotateX(180deg);
+  z-index: 0;
+}
+
+.open .seal {
+  opacity: 0;
+}
+
+.open .inside {
+  animation: pull 1.2s 0.35s forwards;
+}
+
+@keyframes pull {
+  0% {
+    transform: translateY(0);
+    z-index: 1;
+  }
+  55% {
+    transform: translateY(-80%);
+    z-index: 1;
+  }
+  56% {
+    z-index: 6;
+  }
+  100% {
+    transform: translateY(-68%) scale(1.04);
+    z-index: 6;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flap,
+  .seal {
+    transition: none;
+  }
+  .open .inside {
+    animation-duration: 0.01s;
+    animation-delay: 0s;
+  }
+}
+
+/* The opened card: who you're getting, large, and the task */
+.card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  padding: 1.3em 1.1em 1.4em;
+  background: var(--card);
+  border: 1px solid var(--line);
+  outline: 1px solid var(--line);
+  outline-offset: -0.35em;
+  box-shadow: 0 0.4em 1em rgb(42 32 25 / 10%);
+}
+
+.card .portrait {
+  width: 64%;
+  margin: 0.3em 0 1.1em;
+}
+
+.card .rule {
+  width: 1.6em;
+  margin: 0.75em auto;
+}
+
+/* Before the pick, a smaller portrait leaves room for the two tasks */
+.card.picking .portrait {
+  width: 44%;
+}
+
+.options {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+}
+
+.option {
+  padding: 0.55em 0.7em;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  font: italic 500 1.3em / 1.2 var(--serif);
+  cursor: pointer;
+}
+
+.option[aria-pressed="true"] {
+  border-color: var(--ink);
+  outline: 1px solid var(--ink);
+  outline-offset: -0.3em;
+  background: var(--paper);
+}
+
+.option:focus-visible {
+  outline: 2px solid var(--bordeaux);
+  outline-offset: 2px;
+}
+
+.or {
+  margin: 0.3em 0;
+  font-style: italic;
+  color: var(--muted);
+}
+
+.task {
+  font-style: italic;
+  font-size: 1.5em;
+  line-height: 1.2;
+}
+
+/* La carte */
+.carte {
+  margin: 0.15em 0 0;
+  font: italic 400 2.6em / 1.05 var(--serif);
+}
+
+.subtitle {
+  margin: 0.35em 0 0.4em;
+  font-style: italic;
+  font-size: 1.2em;
+  color: var(--muted);
+}
+
+/* A group of drinks, with a dotted ornament above it */
+.group {
+  margin-top: 1em;
+}
+
+.group::before {
+  content: "· · ·";
+  display: block;
+  margin-bottom: 0.9em;
+  letter-spacing: 0.5em;
+  text-indent: 0.5em;
+  color: var(--muted);
+}
+
+.item {
+  margin: 0 0 0.8em;
+}
+
+.item b {
+  display: block;
+  font-weight: 600;
+  font-size: 1.5em;
+  letter-spacing: 0.06em;
+  font-variant: small-caps;
+}
+
+.item span {
+  display: block;
+  font-style: italic;
+  color: var(--muted);
+  font-size: 1.15em;
+  line-height: 1.2;
+}
+
+/* The Wi-Fi note under the drink menu, on the website only */
+.wifi {
+  margin: 2em 0 0;
+  font-style: italic;
+  font-size: 1.1em;
+  color: var(--muted);
+  line-height: 1.25;
+}
+
+.wifi b {
+  display: block;
+  font-style: normal;
+  font-weight: 600;
+  font-size: 0.75em;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+/* The TV: sized by the screen, so any TV shows it whole */
+.stage {
+  font-size: min(1.6vw, 2.9vh);
+}
+
+.stage .sheet {
+  display: block;
+  max-width: none;
+  padding: 1.4em 2.4em 1.4em;
+  text-align: left;
+}
+
+.stage .house,
+.tvTitle {
+  text-align: center;
+}
+
+.stage .rule {
+  margin: 0.8em auto;
+}
+
+.tvTitle {
+  font-size: 2.9em;
+}
+
+.tvGrid {
+  display: grid;
+  grid-template-columns: 11em 1fr 14em;
+  gap: 2.5em;
+  margin-top: 1.2em;
+}
+
+.left {
+  text-align: center;
+}
+
+.big {
+  font: 300 7.5em / 0.9 var(--serif);
+  font-variant-numeric: lining-nums;
+}
+
+.of {
+  font-style: italic;
+  font-size: 1.5em;
+  color: var(--muted);
+}
+
+.left .portrait {
+  width: 70%;
+  margin: 0.6em auto 0.8em;
+}
+
+.left .name {
+  font-size: 2.2em;
+}
+
+.tvLabel {
+  margin: 0 0 0.5em;
+  text-align: center;
+}
+
+.board {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  columns: 2;
+  column-gap: 2em;
+}
+
+.board.many {
+  columns: 3;
+  font-size: 0.85em;
+}
+
+.board li {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  padding: 0.2em 0;
+  break-inside: avoid;
+  font-size: 1.3em;
+}
+
+/* The dotted leader from a name to its count */
+.board li::after {
+  content: "";
+  order: 2;
+  flex: 1;
+  border-bottom: 1px dotted var(--muted);
+  translate: 0 0.35em;
+}
+
+.board li b {
+  order: 1;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board li span {
+  order: 3;
+  font-variant-numeric: oldstyle-nums;
+  font-weight: 600;
+}
+
+.board .portrait,
+.latest .portrait {
+  order: 0;
+  width: 1.9em;
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.board li.gone b {
+  text-decoration: line-through;
+  text-decoration-color: var(--bordeaux);
+  color: var(--muted);
+}
+
+.board li.gone span {
+  font-style: italic;
+  font-weight: 500;
+  font-size: 0.85em;
+  color: var(--bordeaux);
+}
+
+.latest {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.latest li {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  padding: 0.3em 0;
+  border-bottom: 1px solid var(--line);
+  font-style: italic;
+  font-size: 1.25em;
+  line-height: 1.15;
+}
+
+.latest .portrait {
+  width: 1.5em;
+}
+
+.join {
+  position: fixed;
+  right: 2.4em;
+  bottom: 2em;
+  display: flex;
+  gap: 0.8em;
+  align-items: center;
+  text-align: right;
+  font-style: italic;
+  font-size: 1.1em;
+}
+
+.join .sc,
+.joinBig .sc {
+  display: block;
+  font-style: normal;
+  font-size: 0.7em;
+}
+
+.join svg {
+  width: 6em;
+  height: 6em;
+}
+
+.address {
+  display: block;
+  margin-top: 0.2em;
+  font-style: normal;
+  font-size: 0.8em;
+  color: var(--muted);
+}
+
+/* Before the start, the QR code is the main thing on the TV */
+.joinBig {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 0.8em;
+  text-align: center;
+  font-style: italic;
+  font-size: 1.3em;
+}
+
+.joinBig svg {
+  width: 11em;
+  height: 11em;
+}
+
+/* The host page: a working page in the same look */
+.host .sheet {
+  align-items: stretch;
+  text-align: left;
+}
+
+.host .house,
+.host .sheet > .rule {
+  align-self: center;
+}
+
+.status {
+  margin: 0.2em 0 0;
+  font: italic 500 1.9em / 1.15 var(--serif);
+  text-align: center;
+}
+
+.next {
+  margin: 0.4em 0 0;
+  font-size: 1.15em;
+  text-align: center;
+  color: var(--muted);
+}
+
+.host .button {
+  width: 100%;
+  margin-top: 1.2em;
+}
+
+.host .button + .button {
+  margin-top: 0.7em;
+}
+
+.block {
+  margin-top: 2.2em;
+}
+
+.block > .sc {
+  display: block;
+  margin-bottom: 0.4em;
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.rows > li {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  min-height: 3.2em;
+  padding: 0.4em 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.rows .portrait {
+  width: 2em;
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.who {
+  flex: 1;
+  min-width: 0;
+}
+
+.who b {
+  display: block;
+  overflow: hidden;
+  font-size: 1.25em;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.who span {
+  font-style: italic;
+  font-size: 1.05em;
+  color: var(--muted);
+}
+
+.who .in {
+  color: var(--ink);
+}
+
+.who .gotten {
+  color: var(--bordeaux);
+}
+
+/* A player's two tasks on the host page, the picked one marked */
+.picks {
+  margin: 0.2em 0 0;
+  padding: 0;
+  list-style: none;
+  font-style: italic;
+  font-size: 1.05em;
+  line-height: 1.25;
+  color: var(--muted);
+}
+
+.picks li::before {
+  content: "· ";
+}
+
+.picks .picked {
+  color: var(--ink);
+}
+
+.picks .picked::before {
+  content: "✓ ";
+  font-style: normal;
+  color: var(--bordeaux);
+}
+
+.picks .passed {
+  text-decoration: line-through;
+  text-decoration-color: var(--line);
+}
+
+/* A small action in a row, like signing a phone out */
+.small {
+  flex: none;
+  padding: 0.35em 0.7em;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  font: 600 0.8em var(--serif);
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.small:disabled {
+  opacity: 0.45;
+}
+
+.lines {
+  display: block;
+  width: 100%;
+  min-height: 12em;
+  padding: 0.6em 0.7em;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--card);
+  color: var(--ink);
+  font: 500 1.15em / 1.35 var(--serif);
+}
+
+.lines:focus {
+  outline: 1px solid var(--ink);
+}
+
+.hint {
+  margin: 0.4em 0 0;
+  font-style: italic;
+  color: var(--muted);
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em 1.4em;
+  font-size: 1.2em;
+}
+
+.host .error {
+  text-align: center;
+}

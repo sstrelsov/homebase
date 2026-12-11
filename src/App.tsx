@@ -6,16 +6,17 @@ import { Providers } from "./Providers";
 import { HeadContent } from "./router";
 
 const App = () => {
-  // Stached takes the whole screen and scrolls the page itself, so phone
-  // browsers draw it under their toolbars instead of stopping at them.
-  const isStached = useLocation({
-    select: (location) => location.pathname.startsWith("/stached"),
+  // Stached and the party game at /27 take the whole screen and scroll the
+  // page themselves, so phone browsers draw them under their toolbars instead
+  // of stopping at them.
+  const fullScreen = useLocation({
+    select: ({ pathname }) => /^\/(stached|27)(\/|$)/.test(pathname),
   });
 
   return (
     <Providers>
       <HeadContent />
-      {isStached ? (
+      {fullScreen ? (
         <Outlet />
       ) : (
         <div className="font-light relative h-dvh w-full overflow-hidden">
