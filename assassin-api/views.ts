@@ -1,5 +1,22 @@
-// What the API answers, shared with the site (src/assassin/api.ts), so the two
-// can't drift apart. No imports: the site can't load game.ts's SQLite.
+// What the API answers, and how it reads the host's names and lines, shared
+// with the site (src/assassin/), so the two can't drift apart. No imports: the
+// site can't load game.ts's SQLite.
+
+/**
+ * A name as a guest might type it: case, spacing and curly apostrophes (an
+ * iPhone's) don't count.
+ */
+export const nameKey = (name: string) =>
+  name
+    .normalize("NFC")
+    .replace(/[\u2018\u2019]/g, "'")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+
+/** Lines as the host typed them: trimmed, runs of spaces made one, no blanks. */
+export const tidy = (lines: string[]) =>
+  lines.map((line) => line.trim().replace(/\s+/g, " ")).filter(Boolean);
 
 /** A guest's sign-in to the game: the one phone that plays as this guest. */
 export interface Session {
@@ -40,8 +57,8 @@ export interface Board {
    * players: most kills first, then players still in, then by name.
    */
   players: (Face & { kills: number; out: boolean })[];
-  /** The last few kills, newest first. `at` is milliseconds since 1970. */
-  kills: { hunter: string; target: string; at: number }[];
+  /** The last few kills, newest first. */
+  kills: { hunter: string; target: string }[];
 }
 
 /** A guest's own page in the game, once they've signed in. */

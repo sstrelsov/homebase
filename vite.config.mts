@@ -82,6 +82,11 @@ export default defineConfig({
             /<meta\s+name="description"\s+content="[^"]*"\s*\/>/,
             `<meta name="description" content="${STACHED_DESCRIPTION}" />`,
           );
+        /** Writes `html` as a route's own page. */
+        const write = (route: string, html: string) => {
+          mkdirSync(resolve(outDir, route), { recursive: true });
+          writeFileSync(resolve(outDir, route, "index.html"), html);
+        };
         // The game's fixed pages, so direct loads get a 200 and the card.
         // Day pages (/stached/2026-09-29) fall back to 404.html, which still
         // runs the app; their dates live in the private puzzles file.
@@ -90,10 +95,8 @@ export default defineConfig({
           "stached/leaderboard",
           "stached/past",
           "stached/admin",
-        ]) {
-          mkdirSync(resolve(outDir, route), { recursive: true });
-          writeFileSync(resolve(outDir, route, "index.html"), page);
-        }
+        ])
+          write(route, page);
         // The party game is unlisted too, on its cream paper. The website's
         // two pages get a 200; the rest are on the home Wi-Fi, where the
         // game's server sends its routes to 27/index.html
@@ -108,10 +111,6 @@ export default defineConfig({
             /<meta name="theme-color" content="[^"]*" \/>/,
             '<meta name="theme-color" content="#f6efe2" />',
           );
-        const write = (route: string, html: string) => {
-          mkdirSync(resolve(outDir, route), { recursive: true });
-          writeFileSync(resolve(outDir, route, "index.html"), html);
-        };
         write("27", party);
         write("27/drinks", party);
         // The host page saves to the home screen as its own app, "27 Host",

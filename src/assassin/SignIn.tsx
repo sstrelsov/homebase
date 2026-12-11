@@ -1,15 +1,14 @@
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, useState } from "react";
 import css from "./assassin.module.css";
 import Paper from "./Paper";
 
 interface SignInProps {
   /** Signs in by the name typed, or throws the reason it can't. */
   submit: (name: string) => Promise<void>;
-  foot?: ReactNode;
 }
 
 /** The first screen, on the website and in the game: the guest's name. */
-const SignIn = ({ submit, foot }: SignInProps) => {
+const SignIn = ({ submit }: SignInProps) => {
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -25,7 +24,7 @@ const SignIn = ({ submit, foot }: SignInProps) => {
   };
 
   return (
-    <Paper foot={foot}>
+    <Paper>
       <h1 className={css.num}>27</h1>
       <form onSubmit={onSubmit} className={css.form}>
         <input

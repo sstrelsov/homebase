@@ -7,15 +7,7 @@
 // - On the Studio's address on the home Wi-Fi, or its tailnet address, the
 //   game: its API is on the same origin, under /api. A dev server is the
 //   game too.
-import type {
-  Board,
-  Face,
-  Host,
-  Me,
-  Phase,
-  Session,
-  Tasks,
-} from "../../assassin-api/views";
+import type { Board, Face, Host, Me, Session } from "../../assassin-api/views";
 import { client } from "../stached/api";
 
 const website = client(
@@ -26,8 +18,10 @@ const website = client(
 );
 const game = client("/api");
 
-// The answers' shapes come with the API, so the two can't drift apart.
-export type { Board, Face, Host, Me, Phase, Session, Tasks };
+// The answers' shapes, and how the game reads names and lines, come with the
+// API, so the two can't drift apart.
+export { nameKey, tidy } from "../../assassin-api/views";
+export type { Board, Face, Host, Me, Session };
 
 /** This page is on the website, where the game itself can't be reached. */
 export const ON_WEBSITE = /(^|\.)spencerstrelsov\.com$/.test(location.hostname);

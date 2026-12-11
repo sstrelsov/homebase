@@ -3,7 +3,7 @@
 // one, a line under it. Merging to main publishes it on the website, and
 // `make deploy-27` in the game.
 
-export interface Drink {
+interface Drink {
   name: string;
   /** A line under the name. */
   with?: string;

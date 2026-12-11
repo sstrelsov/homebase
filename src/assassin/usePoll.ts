@@ -8,14 +8,17 @@ const EVERY_MS = 4000;
  * Loads `fetch` now, every few seconds while the page is on screen, and as it
  * comes back on screen. `act` sends a tap's request, whose answer replaces the
  * data, and is `busy` till it's back. Only the newest request's answer lands,
- * so an older one can't undo a tap, and a failure keeps the last data.
- * `fetch` must keep its identity between renders.
+ * and no poll starts while a tap is out, so the tap's answer or refusal
+ * always lands and an older poll can't undo it. A failure keeps the last
+ * data. `fetch` must keep its identity between renders.
  */
 export function usePoll<T>(fetch: () => Promise<T>) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
   const newest = useRef(0);
+  /** Taps sent and not back yet. */
+  const taps = useRef(0);
 
   const run = useCallback((request: () => Promise<T>) => {
     const ticket = ++newest.current;
@@ -42,7 +45,7 @@ export function usePoll<T>(fetch: () => Promise<T>) {
 
   useEffect(() => {
     const load = () => {
-      if (document.visibilityState === "visible") run(fetch);
+      if (document.visibilityState === "visible" && !taps.current) run(fetch);
     };
     load();
     const timer = setInterval(load, EVERY_MS);
@@ -55,8 +58,9 @@ export function usePoll<T>(fetch: () => Promise<T>) {
 
   const act = useCallback(
     (request: () => Promise<T>) => {
+      taps.current++;
       setBusy(true);
-      run(request).finally(() => setBusy(false));
+      run(request).finally(() => setBusy(--taps.current > 0));
     },
     [run],
   );

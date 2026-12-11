@@ -1,16 +1,11 @@
 import { useMemo } from "react";
 import { encode } from "uqr";
 
-interface QrCodeProps {
-  text: string;
-  className?: string;
-}
-
 /**
  * A QR code for `text`: black on white in either look, with its quiet border,
  * since that's what every camera reads, on screen and on paper.
  */
-const QrCode = ({ text, className }: QrCodeProps) => {
+const QrCode = ({ text }: { text: string }) => {
   const { size, path } = useMemo(() => {
     const { size, data } = encode(text, { border: 2 });
     const path = data
@@ -25,7 +20,6 @@ const QrCode = ({ text, className }: QrCodeProps) => {
       viewBox={`0 0 ${size} ${size}`}
       shapeRendering="crispEdges"
       aria-hidden="true"
-      className={className}
     >
       <rect width={size} height={size} fill="#fff" />
       <path d={path} fill="#000" />

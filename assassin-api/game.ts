@@ -12,7 +12,17 @@
 // hunter back the card they had. The last player in wins.
 import type { Database } from "bun:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
-import type { Board, Face, Host, Me, Phase, Session, Tasks } from "./views";
+import {
+  type Board,
+  type Face,
+  type Host,
+  type Me,
+  nameKey,
+  type Phase,
+  type Session,
+  type Tasks,
+  tidy,
+} from "./views";
 
 /** A request the game turns down, with the HTTP status to answer it with. */
 export class Refusal extends Error {
@@ -63,22 +73,6 @@ export const MAX_PHOTO = 300 * 1024;
 /** 128 random bits, base64url: a phone's secret, or a selfie's id. */
 const newToken = () =>
   Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url");
-
-/**
- * A name as a guest might type it: case, spacing and curly apostrophes (an
- * iPhone's) don't count.
- */
-const nameKey = (name: string) =>
-  name
-    .normalize("NFC")
-    .replace(/[\u2018\u2019]/g, "'")
-    .trim()
-    .replace(/\s+/g, " ")
-    .toLowerCase();
-
-/** Lines as the host typed them, trimmed, without the blank ones. */
-const tidy = (lines: string[]) =>
-  lines.map((line) => line.trim().replace(/\s+/g, " ")).filter(Boolean);
 
 /** A fair shuffle, with crypto randomness (its modulo bias is under 1e-7). */
 function shuffle<T>(items: T[]): T[] {
@@ -386,8 +380,8 @@ export class Game {
 
   /**
    * Brings back the last one out, and gives their hunter back the card they
-   * had, as they'd picked it. `killId` is the kill the host saw last, so a kill since then is
-   * never undone by mistake.
+   * had, as they'd picked it. `killId` is the kill the host saw last, so a
+   * kill since then is never undone by mistake.
    */
   undo(killId: number) {
     const last = this.load().kills.at(-1);
@@ -431,7 +425,6 @@ export class Game {
         .map((kill) => ({
           hunter: name(kill.hunter),
           target: name(kill.target),
-          at: kill.at,
         })),
     };
   }

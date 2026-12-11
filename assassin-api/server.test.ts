@@ -228,6 +228,11 @@ test("refusals come back with their reasons", async () => {
   ).toBe(400);
   expect((await api("/me", { token: "nobody" })).status).toBe(401);
   expect((await api("/join", { body: {} })).status).toBe(400);
+  // A body that isn't a JSON object is as good as an empty one.
+  for (const body of [null, 7, "Ann"]) {
+    expect((await api("/join", { body })).status).toBe(400);
+    expect((await web("/login", { body })).status).toBe(400);
+  }
   expect((await api("/nowhere")).status).toBe(404);
   expect((await api("/photos/nope.jpg")).status).toBe(404);
   const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);

@@ -35,7 +35,7 @@ phone ─► spencerstrelsov.com/27              phone ─► http://192.168.4.5
 | The host's home-screen app | `public/27/host/manifest.json`, the icon `public/images/party27-host-v1-*.png` (drawn from `assassin-api/icon.html`), and the tags `vite.config.mts` writes into `build/27/host/index.html` |
 | Server | `assassin-api/server.ts` (dependency-free Bun): both ports |
 | Game rules | `assassin-api/game.ts`, with tests in `game.test.ts`, and a whole party over HTTP in `server.test.ts` |
-| What the API answers | `assassin-api/views.ts`, shared with the site |
+| What the API answers, and how it reads names and lines | `assassin-api/views.ts`, shared with the site |
 | Database schema | `assassin-api/migrations/*.sql`, applied as the server starts |
 | Studio setup and deploys | `assassin-api/ops/install.sh` (once, as root), `assassin-api/ops/deploy.sh` (`make deploy-27`) |
 | The game and the photos | on the Studio only, in `/Users/_party27/.config/party27/` |

@@ -88,7 +88,7 @@ const Tableau = () => {
             <p className={`${css.sc} ${css.tvLabel}`}>Latest</p>
             <ul className={css.latest}>
               {board.kills.map((kill) => (
-                <li key={kill.at}>
+                <li key={kill.target}>
                   <Portrait face={face(kill.hunter) ?? { photo: null }} />
                   <span>
                     {kill.hunter} caught {kill.target}

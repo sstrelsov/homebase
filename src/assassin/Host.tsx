@@ -9,8 +9,10 @@ import {
   api,
   type Host as HostView,
   hostPassword,
+  nameKey,
   ON_WEBSITE,
   taskDraft,
+  tidy,
 } from "./api";
 import css from "./assassin.module.css";
 import { AtHomeOnly } from "./Menu";
@@ -20,12 +22,8 @@ import { usePoll } from "./usePoll";
 
 type Guest = HostView["players"][number];
 
-/** A textarea's lines, without the blank ones. */
-const lines = (text: string) =>
-  text
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
+/** A textarea's lines as the game keeps them. */
+const lines = (text: string) => tidy(text.split("\n"));
 
 /** The host's password, checked with the game before it's kept. */
 const SignIn = ({ onSignIn }: { onSignIn: (password: string) => void }) => {
@@ -355,10 +353,10 @@ const Signed = ({
           busy={busy}
           guests={guests}
           onGuests={(names) => {
-            const kept = new Set(names.map((n) => n.toLowerCase()));
+            const kept = new Set(names.map(nameKey));
             const gone = host.players
               .map((p) => p.name)
-              .filter((name) => !kept.has(name.toLowerCase()));
+              .filter((name) => !kept.has(nameKey(name)));
             if (
               !gone.length ||
               confirm(

@@ -283,16 +283,17 @@ const Playing = ({ mine, signOut }: { mine: Session; signOut: () => void }) => {
       </Screen>
     );
 
-  if (seen !== hunt(me))
+  const card = hunt(me);
+  if (seen !== card)
     return (
       <Screen>
         <Envelope
-          key={hunt(me)}
+          key={card}
           to={me.name}
           target={me.target}
           onOpened={() => {
-            opened.save(hunt(me));
-            setSeen(hunt(me));
+            opened.save(card);
+            setSeen(card);
           }}
         />
         <p className={css.note}>Tap to open</p>
@@ -301,7 +302,7 @@ const Playing = ({ mine, signOut }: { mine: Session; signOut: () => void }) => {
 
   return (
     <Card
-      key={hunt(me)}
+      key={card}
       me={me}
       busy={busy}
       alert={alert}

@@ -465,7 +465,7 @@ describe("claiming and answering", () => {
       kills: 1,
       out: false,
     });
-    expect(board.kills).toEqual([{ hunter, target, at: expect.any(Number) }]);
+    expect(board.kills).toEqual([{ hunter, target }]);
     const host = game.host().players;
     expect(host.find((p) => p.name === target)?.gotBy).toBe(hunter);
     expect(host.find((p) => p.name === hunter)?.gotBy).toBe(null);

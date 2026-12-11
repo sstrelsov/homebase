@@ -1,8 +1,8 @@
 // The starter tasks for the party game at /27. At the start of a game each
-// player draws one at random: what they must get their target to do. Get
-// your target, and their task is yours. The host page starts its task list
-// from these, and the host can change it there before a game. Keep each one
-// short enough for the card, 100 letters at most.
+// card gets two at random, and its holder picks one: what they must get their
+// target to do. Get your target, and their card is yours. The host page
+// starts its task list from these, and the host can change it there before a
+// game. Keep each one short enough for the card, 100 letters at most.
 export const TASKS = [
   "Get them to hold your drink.",
   "Get them to take a selfie with you.",

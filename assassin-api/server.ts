@@ -25,12 +25,10 @@ const MAX_JSON = 16 * 1024;
 const fail = (status: number, error: string) =>
   Response.json({ error }, { status });
 
+/** A request's JSON object, or {} for anything else, `null` included. */
 async function json(req: Request): Promise<Record<string, unknown>> {
-  try {
-    return await req.json();
-  } catch {
-    return {};
-  }
+  const data = await req.json().catch(() => null);
+  return data && typeof data === "object" ? data : {};
 }
 
 const bearer = (req: Request) =>
@@ -155,7 +153,8 @@ function listen({
 }
 
 /**
- * The website's port: sign-in by name, for the site's origins. Loopback only, so Cloudflare's tunnel is its one way in.
+ * The website's port: sign-in by name, for the site's origins. Loopback
+ * only, so Cloudflare's tunnel is its one way in.
  */
 export function servePublic(options: {
   game: Game;
