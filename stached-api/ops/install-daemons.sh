@@ -1,17 +1,22 @@
 #!/bin/bash
 # Installs Stached's LaunchDaemons on the Studio so Postgres, the API, the
 # Cloudflare tunnel and the nightly backup start at boot with nobody logged in
-# (a FileVault reboot leaves the Studio at the login window). Safe to re-run
+# (a FileVault reboot leaves the Studio at the login window). They run as the
+# service account named, made by scripts/service-account.sh, from its home:
+# its checkout (dev/homebase), settings and logs (.config/stached), Postgres
+# data (.config/stached/pg) and backups (backups/stached). Safe to re-run
 # after changing this file:
-#   ssh -t personal-studio 'sudo ~/dev/homebase/stached-api/ops/install-daemons.sh'
+#   ssh -t personal-studio 'sudo ~/dev/homebase/stached-api/ops/install-daemons.sh _stached'
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Run with sudo." >&2; exit 1; }
+cd /
 
-U=sstrelsov-personal
-H=/Users/$U
+U=${1:?"which account? sudo $0 _stached"}
+H=$(dscl . -read "/Users/$U" NFSHomeDirectory | awk '{print $2}')
 C=$H/.config/stached
 PG=/opt/homebrew/opt/postgresql@17/bin
-DATA=/opt/homebrew/var/postgresql@17
+DATA=$C/pg
+[ -f "$DATA/PG_VERSION" ] || { echo "No Postgres data in $DATA yet." >&2; exit 1; }
 
 plist() { # label, program arguments (<string> lines), extra keys
   cat >"/Library/LaunchDaemons/$1.plist" <<PLIST
@@ -38,21 +43,17 @@ $3
 PLIST
   chown root:wheel "/Library/LaunchDaemons/$1.plist"
   chmod 644 "/Library/LaunchDaemons/$1.plist"
+  plutil -lint -s "/Library/LaunchDaemons/$1.plist"
 }
 
 KEEP='  <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>10</integer>'
 
-LABELS="postgres api tunnel backup"
-for name in $LABELS; do launchctl bootout "system/me.strelsov.stached.$name" 2>/dev/null || true; done
-# Stopgap tmux sessions, and any Postgres that launchd didn't start (closing
-# tmux doesn't stop Postgres), give way to the daemons.
-for s in stached-api stached-pg stached-tunnel; do
-  sudo -u $U /opt/homebrew/bin/tmux kill-session -t $s 2>/dev/null || true
+# Postgres stops last, once the API has let go of it.
+for name in api tunnel backup postgres; do
+  launchctl bootout "system/me.strelsov.stached.$name" 2>/dev/null || true
 done
-sudo -u $U $PG/pg_ctl -D $DATA stop -m fast 2>/dev/null || true
-sleep 2
 
 plist me.strelsov.stached.postgres \
 "    <string>$PG/postgres</string>
@@ -71,17 +72,17 @@ plist me.strelsov.stached.tunnel \
 
 # Nightly at 4am: dump the database (it holds the puzzle answers, so owner-only)
 # and keep two weeks. Deploys' predeploy-*.sql.gz dumps land here too, and stay.
-sudo -u $U install -d -m 700 "$H/backups/stached"
+sudo -u "$U" install -d -m 700 "$H/backups/stached"
 plist me.strelsov.stached.backup \
 "    <string>/bin/bash</string><string>-c</string>
     <string>umask 077; set -o pipefail; pg_dump -d stached | gzip &gt; $H/backups/stached/stached-\$(date +%F).sql.gz &amp;&amp; find $H/backups/stached -name 'stached-*.sql.gz' -mtime +14 -delete</string>" \
 '  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>4</integer><key>Minute</key><integer>0</integer></dict>'
 
-for name in $LABELS; do
+for name in postgres api tunnel backup; do
   if [ "$name" = tunnel ] && [ ! -s "$C/tunnel-token" ]; then
     echo "skipped me.strelsov.stached.tunnel (no $C/tunnel-token yet)"
     continue
   fi
   launchctl bootstrap system "/Library/LaunchDaemons/me.strelsov.stached.$name.plist"
-  echo "started me.strelsov.stached.$name"
+  echo "started me.strelsov.stached.$name (as $U)"
 done
