@@ -4,11 +4,14 @@
 # (a FileVault reboot leaves the Studio at the login window). They run as the
 # service account named, made by scripts/service-account.sh, from its home:
 # its checkout (dev/homebase), settings and logs (.config/stached), Postgres
-# data (.config/stached/pg) and backups (backups/stached). Safe to re-run
-# after changing this file:
+# data (.config/stached/pg) and backups (backups/stached). The API's
+# DATABASE_URL, in its api.env, goes through the data folder's socket:
+#   postgres://stached@localhost/stached?path=<home>/.config/stached/pg/.s.PGSQL.5432
+# Safe to re-run after changing this file:
 #   ssh -t personal-studio 'sudo ~/dev/homebase/stached-api/ops/install-daemons.sh _stached'
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Run with sudo." >&2; exit 1; }
+. "$(dirname "$0")/launchd.sh"
 cd /
 
 U=${1:?"which account? sudo $0 _stached"}
@@ -51,13 +54,27 @@ KEEP='  <key>RunAtLoad</key><true/>
   <key>ThrottleInterval</key><integer>10</integer>'
 
 # Postgres stops last, once the API has let go of it.
-for name in api tunnel backup postgres; do
-  launchctl bootout "system/me.strelsov.stached.$name" 2>/dev/null || true
-done
+for name in api tunnel backup postgres; do stop_daemon "me.strelsov.stached.$name"; done
 
+# Postgres takes no TCP, where any account on the Mac could reach it, or take
+# its port while it's down and ask the API for its password. It listens on two
+# Unix sockets, and lets in only the account, as itself (the superuser) or as
+# stached, the API's role: through /tmp, for its tools' defaults, and through
+# its data folder, which nobody else can enter, for the API.
+sudo -u "$U" tee "$DATA/pg_hba.conf" >/dev/null <<HBA
+# Written by stached-api/ops/install-daemons.sh.
+local all all peer map=$U
+HBA
+sudo -u "$U" tee "$DATA/pg_ident.conf" >/dev/null <<IDENT
+# Written by stached-api/ops/install-daemons.sh.
+$U $U $U
+$U $U stached
+IDENT
 plist me.strelsov.stached.postgres \
 "    <string>$PG/postgres</string>
-    <string>-D</string><string>$DATA</string>" "$KEEP"
+    <string>-D</string><string>$DATA</string>
+    <string>-c</string><string>listen_addresses=</string>
+    <string>-c</string><string>unix_socket_directories=/tmp,$DATA</string>" "$KEEP"
 
 plist me.strelsov.stached.api \
 "    <string>/opt/homebrew/bin/bun</string>
@@ -83,6 +100,6 @@ for name in postgres api tunnel backup; do
     echo "skipped me.strelsov.stached.tunnel (no $C/tunnel-token yet)"
     continue
   fi
-  launchctl bootstrap system "/Library/LaunchDaemons/me.strelsov.stached.$name.plist"
+  start_daemon "/Library/LaunchDaemons/me.strelsov.stached.$name.plist"
   echo "started me.strelsov.stached.$name (as $U)"
 done

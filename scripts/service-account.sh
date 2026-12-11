@@ -84,6 +84,11 @@ check() { # <name>
 
   echo "Checking $name:"
   id -u "$name" >/dev/null 2>&1 || { bad "no account $name"; return 1; }
+  # The can'ts below mean nothing unless it can run commands at all.
+  as /usr/bin/true && ok "runs commands (sudo -u $name)" || { bad "can't run commands as $name"; return 1; }
+  [ "$(dscl . -read "/Users/$name" NFSHomeDirectory | awk '{print $2}')" = "$home" ] &&
+    [ "$(stat -f '%Su:%Sg %Lp' "$home")" = "$name:$name 750" ] &&
+    ok "home $home, its own, mode 750" || bad "home isn't $home, owned by $name, mode 750"
   [ "$(id -u "$name")" -lt 500 ] && ok "hidden (UID $(id -u "$name"))" || bad "UID 500 or more shows at login"
   member admin && bad "is an admin" || ok "not an admin"
   [[ "$(sudo -l -U "$name" 2>&1)" == *"not allowed"* ]] && ok "no sudo" || bad "may use sudo"

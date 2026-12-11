@@ -36,7 +36,8 @@ deploy() { # <branch>
   update "$HOME/dev/homebase" "$1"
   git -C "$HOME/dev/homebase" log --oneline -1
   local pid
-  pid=$(pgrep -f -- "--env-file=$HOME/.config/stached/api.env" | head -1) || return 0
+  pid=$(launchctl print system/me.strelsov.stached.api 2>/dev/null | awk '/^\tpid = / {print $3}' || true)
+  [ -n "$pid" ] || return 0
   kill "$pid"
   while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
 }
