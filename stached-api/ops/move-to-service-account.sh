@@ -152,6 +152,7 @@ move() {
 # stopped partway.
 on_exit() {
   [ -n "${STOPPED:-}" ] || return 0
+  set +e # every step, whatever fails
   echo "move: putting the old setup back" >&2
   local name
   for name in api tunnel backup postgres; do
