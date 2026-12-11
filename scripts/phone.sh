@@ -61,17 +61,23 @@ cleanup() {
   kill $(jobs -p) 2>/dev/null || true
   tailscale serve --https="$HTTPS_PORT" off >/dev/null 2>&1 || true
   pg_ctl -D "$DATA/pg" stop -m fast >/dev/null 2>&1 || true
+  rm -rf "${SOCKET:-}"
 }
 trap cleanup EXIT
 # HUP too: closing its terminal cleans up like Ctrl-C.
 trap 'exit 130' INT TERM HUP
 
-# A fresh database every run, so everyone gets a new try at the puzzle.
+# A fresh database every run, so everyone gets a new try at the puzzle. It
+# listens only on a socket in a folder only you can open: on TCP any account
+# on this Mac could log in as its superuser, which runs programs as you (on
+# the Studio, the live game's service account too). The folder is a short
+# temp one, since a socket's path has a length limit.
 rm -rf "$DATA" && mkdir -p "$DATA" && chmod 700 "$DATA"
+SOCKET=$(mktemp -d)
 initdb -D "$DATA/pg" -U postgres --auth=trust >/dev/null
 pg_ctl -D "$DATA/pg" -l "$DATA/postgres.log" -w \
-  -o "-p $PG_PORT -k '' -c listen_addresses=localhost" start >/dev/null
-createdb -h localhost -p "$PG_PORT" -U postgres stached
+  -o "-p $PG_PORT -k '$SOCKET' -c listen_addresses=''" start >/dev/null
+createdb -h "$SOCKET" -p "$PG_PORT" -U postgres stached
 
 if [ -z "$LIVE" ]; then
   # A copy, so publishing with the puzzle CLI never touches the original.
@@ -81,18 +87,20 @@ else
   # folder, which the next run deletes. It leaves out the push subscriptions:
   # a copy never pushes to real players, and their keys never leave the Studio.
   echo "phone: copying the live database and puzzles from the Studio"
+  # Both belong to the Stached service account there, so it reads them.
   ssh -o BatchMode=yes personal-studio \
-    'set -o pipefail; /opt/homebrew/opt/postgresql@17/bin/pg_dump -d stached --exclude-table-data=push_subscriptions | gzip' >"$DATA/live.sql.gz"
-  ssh -o BatchMode=yes personal-studio 'cat ~/.config/stached/puzzles.json' >"$DATA/puzzles.json"
-  psql -q -h localhost -p "$PG_PORT" -U postgres -c "create role stached login"
+    'set -o pipefail; cd / && sudo -u _stached /opt/homebrew/opt/postgresql@17/bin/pg_dump -h /Users/_stached/.config/stached/pg -d stached --exclude-table-data=push_subscriptions | gzip' >"$DATA/live.sql.gz"
+  ssh -o BatchMode=yes personal-studio \
+    'cd / && sudo -u _stached cat /Users/_stached/.config/stached/puzzles.json' >"$DATA/puzzles.json"
+  psql -q -h "$SOCKET" -p "$PG_PORT" -U postgres -c "create role stached login"
   gunzip -c "$DATA/live.sql.gz" |
-    psql -q -h localhost -p "$PG_PORT" -U postgres -v ON_ERROR_STOP=1 -d stached >/dev/null
+    psql -q -h "$SOCKET" -p "$PG_PORT" -U postgres -v ON_ERROR_STOP=1 -d stached >/dev/null
 fi
 
 # The API's settings, which the puzzle CLI reads too. Fresh push keys every
 # run, so a browser's old subscription renews itself on the next visit.
 (umask 077 && cat >"$DATA/api.env") <<ENV
-DATABASE_URL=postgres://postgres@localhost:$PG_PORT/stached
+DATABASE_URL=postgres://postgres@localhost:$PG_PORT/stached?path=$SOCKET/.s.PGSQL.$PG_PORT
 STACHE_PASSWORD=$PASSWORD
 ADMIN_NAME=admin
 ADMIN_PASSWORD=admin

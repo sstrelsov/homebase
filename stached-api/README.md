@@ -15,7 +15,7 @@ phone ──► spencerstrelsov.com/stached      GitHub Pages (this repo's src/)
    └────► api.spencerstrelsov.com          Cloudflare (DNS, TLS, rate limit)
               │  Cloudflare Tunnel, outbound from the Studio
               ▼
-          Mac Studio: Bun API on 127.0.0.1:3999 ──► Postgres 17 on 127.0.0.1:5432
+          Mac Studio, as _stached: Bun API on 127.0.0.1:3999 ──► Postgres 17 on a Unix socket
 ```
 
 ## Where things live
@@ -31,9 +31,10 @@ phone ──► spencerstrelsov.com/stached      GitHub Pages (this repo's src/)
 | Link-preview card | `stached-api/card.ts` (draws it), `stached-api/card/` (its art, from `art.html`) |
 | Home-screen app | `public/stached/manifest.json`, `public/images/stached-icon-v2-*.png` (from `art.html?icon`), `src/stached/HomeScreen.tsx` (the dialog that asks for it), `src/stached/IPhone.tsx` (the dialogs' drawings of an iPhone) |
 | Database schema | `stached-api/migrations/*.sql`, applied by `stached-api/migrate.ts` |
-| Studio services | `stached-api/ops/install-daemons.sh` |
+| Studio services | `stached-api/ops/install-daemons.sh`, run as the service account `scripts/service-account.sh` makes |
+| Deploys | `stached-api/ops/deploy.sh`, run by `make deploy-stached` |
 | Backups to this Mac | `stached-api/ops/pull-backup.sh` |
-| Real puzzles, password and push keys | on the Studio only, in `~/.config/stached/` (never in this public repo) |
+| Real puzzles, password and push keys | on the Studio only, in the service account's `/Users/_stached/.config/stached/` (never in this public repo) |
 | Sample puzzles for local testing | `stached-api/puzzles.example.json` (made up: one from before the bonus life, then one from its first day caught up the next day, with that day's) |
 
 ## How the game works
@@ -100,10 +101,10 @@ Each puzzle is announced once, in a push to the home-screen apps that asked for 
 
 ### Push keys
 
-The API signs pushes with a VAPID key pair from its environment. Without the keys, push is off: home never asks for them, and nothing is sent. To make them, on the Studio:
+The API signs pushes with a VAPID key pair from its environment. Without the keys, push is off: home never asks for them, and nothing is sent. To make them, on the Studio (`ssh personal-studio`):
 
 ```bash
-~/dev/homebase/scripts/stached vapid-keys >> ~/.config/stached/api.env
+~/dev/homebase/scripts/stached vapid-keys | sudo -u _stached tee -a /Users/_stached/.config/stached/api.env >/dev/null
 ```
 
 Then restart the API (`make deploy-stached`). The private key never leaves the Studio. New keys are fine later: each browser renews its subscription the next time it opens home. `make phone` makes throwaway keys for each run.
@@ -117,7 +118,7 @@ Then restart the API (`make deploy-stached`). The private key never leaves the S
 
 ## Puzzles
 
-Puzzles live in `~/.config/stached/puzzles.json` on the Studio (mode 600), because this repo is public. Publish them with the puzzle CLI (below), not by hand. The format matches `puzzles.example.json`:
+Puzzles live in `/Users/_stached/.config/stached/puzzles.json` on the Studio (mode 600, the service account's), because this repo is public. Publish them with the puzzle CLI (below), not by hand. The format matches `puzzles.example.json`:
 
 ```json
 [
@@ -143,7 +144,7 @@ Puzzles live in `~/.config/stached/puzzles.json` on the Studio (mode 600), becau
 
 ### The puzzle CLI
 
-`scripts/stached` stages puzzles, puts them on the tester to play first, and publishes them (the code is `stached-api/cli.ts`, and the [`stached-puzzles`](../.claude/skills/stached-puzzles/SKILL.md) skill walks through it). It runs on the Studio with the API's settings. From this Mac it runs there over SSH, sending a puzzle file along. Publishing needs no deploy.
+`scripts/stached` stages puzzles, puts them on the tester to play first, and publishes them (the code is `stached-api/cli.ts`, and the [`stached-puzzles`](../.claude/skills/stached-puzzles/SKILL.md) skill walks through it). It runs on the Studio as the service account, with the API's settings: from `sstrelsov-personal` there with `sudo -u _stached`, which needs no password, and from anywhere else over SSH, sending a puzzle file along. Putting a puzzle on the tester runs as `sstrelsov-personal`, from its own checkout: the live CLI prints the day's puzzles (`tester-day`) and `scripts/stached` hands them to the tester's `play`, since the service account can't reach the tester. Publishing needs no deploy.
 
 ```bash
 scripts/stached stage oct-2.json   # check it, stage it (not live), and put it on the tester (- reads stdin)
@@ -174,7 +175,7 @@ make phone-live-data  # the same, starting from a copy of the live database and 
 
 All three run a throwaway Postgres (recreated every run), the API, and the site on this Mac, with the password `test` (override with `STACHE_PASSWORD`). The first two use the sample puzzles (override with `PUZZLES_FILE`). `phone-live-data` copies the live database and puzzles from the Studio into the owner-only `.phone` folder, so the leaderboard and past games look real. It's still a copy, so nothing you do there reaches the live game. Each run writes its settings, with throwaway push keys, to `.phone/api.env` for the puzzle CLI, and pushes as soon as a puzzle is live (`ANNOUNCE_AT=00:00`). See the Testing on your phone section of `AGENTS.md` for details. For desktop-only work, run the API on port 3999 and `bun run dev`; Vite proxies `/stached-api` to it. On the Studio the live API already has 3999, so pick another port there with `STACHED_API_PORT` (`STACHED_API_PORT=3998 make phone-preview`), which Vite's proxy follows; `make phone` refuses to start on a port that's taken.
 
-The API reads its settings from the environment (on the Studio, `~/.config/stached/api.env`) and won't start without the first five:
+The API reads its settings from the environment (on the Studio, `/Users/_stached/.config/stached/api.env`) and won't start without the first five:
 
 | Variable | What |
 |---|---|
@@ -202,14 +203,14 @@ Checks: `bun run lint` (Biome, for the site and the API), `bun run build`, and `
 - **Each change:** push the branch, `make tester`, and try it. The API applies the branch's new migrations as it starts. The tester's database keeps every migration it has run, even from a branch that never merges; reset it (below) if one gets in the way.
 - **Puzzles:** staging a puzzle for the live game makes it today's here too (`scripts/stached stage`, The puzzle CLI, above): the tester runs `play` (`stached-api/cli.ts`), which puts it, and any puzzle that comes out with it, in place of the tester's own: moved so they come out today, the newest dated today. The ones already pushed on the live game count as pushed there too, so a missed day's staged after today's push gets the extra push it will get live. Its games there go with it when the words change, as on any edit. `scripts/stached --tester` drives the tester's own puzzles directly with the same commands.
 - **Pushes:** the tester pushes as soon as today's puzzle is live (`ANNOUNCE_AT=00:00`) and again each time a puzzle is staged there, and `scripts/stached --tester push-again` sends today's push again right away.
-- **Where it lives:** its own clone at `~/dev/homebase-tester`, detached at the branch; its settings, puzzles, Postgres and logs in `~/.config/stached-tester/`; its API and site in the tmux sessions `stached-tester-api` and `stached-tester-web`, on ports 3997 and 5197 behind Tailscale Serve's `:8444`, with Postgres on 5497. None of it touches the live game.
+- **Where it lives:** its own clone at `~/dev/homebase-tester`, detached at the branch; its settings, puzzles, Postgres and logs in `~/.config/stached-tester/`, all `sstrelsov-personal`'s; its API and site in the tmux sessions `stached-tester-api` and `stached-tester-web`, on ports 3997 and 5197 behind Tailscale Serve's `:8444`. Its Postgres takes no TCP: it listens only on a socket in that folder (port 5497), which no other account can enter. None of it touches the live game.
 - **After the Studio restarts,** run `make tester` again: tmux and the tester's Postgres don't start at boot.
 - **To stop or reset it:** `ssh personal-studio 'tmux kill-session -t stached-tester-api; tmux kill-session -t stached-tester-web; /opt/homebrew/opt/postgresql@17/bin/pg_ctl -D ~/.config/stached-tester/pg stop; /opt/homebrew/bin/tailscale serve --https=8444 off'` stops it. To start over, then delete `~/.config/stached-tester` there and run `make tester`. That signs the home-screen app out, so sign in again; it renews its notifications on its own, as after any change of push keys.
 
 ## Deploying
 
 - **The site:** merge to `main`. GitHub Actions builds and publishes to GitHub Pages.
-- **The API:** `make deploy-stached` from the branch you want (normally `main`). It dumps the database first (`~/backups/stached/predeploy-*.sql.gz`), pulls that branch on the Studio, and restarts the API. The API applies any new migrations as it starts.
+- **The API:** `make deploy-stached` from the branch you want (normally `main`), pushed. On the Studio it brings `sstrelsov-personal`'s checkout (`~/dev/homebase`, which runs the puzzle CLI) to that branch, then, as the service account, dumps the database (`/Users/_stached/backups/stached/predeploy-*.sql.gz`), brings its own checkout to the branch, and restarts the API (`stached-api/ops/deploy.sh`). The API applies any new migrations as it starts.
 
 Deploy the API before merging a site change that needs a new endpoint. The old site keeps working against the new API.
 
@@ -244,20 +245,22 @@ alter table plays add column shuffles int not null default 0;
 
 | Copy | When | Kept |
 |---|---|---|
-| Studio, `~/backups/stached/stached-YYYY-MM-DD.sql.gz` | nightly at 4am | 14 days |
-| Studio, `~/backups/stached/predeploy-YYYY-MM-DD-HHMM.sql.gz` | every `make deploy-stached` | until you delete it |
+| Studio, `/Users/_stached/backups/stached/stached-YYYY-MM-DD.sql.gz` | nightly at 4am | 14 days |
+| Studio, `/Users/_stached/backups/stached/predeploy-YYYY-MM-DD-HHMM.sql.gz` | every `make deploy-stached` | until you delete it |
+| Studio, `/Users/_stached/backups/stached/premove-YYYY-MM-DD-HHMM.sql.gz` | the move to the service account | until you delete it |
 | This Mac, `~/Backups/stached/stached-YYYY-MM-DD.sql.gz` | daily at 10am, or on wake | 30 days |
 
 The MacBook copy is the one that survives a dead Studio disk. `make stached-backup` pulls one on demand, and `make stached-backup-install` sets up the daily pull: a LaunchAgent that runs the main checkout's copy of the script (so update that checkout first, and a worktree can be deleted safely) and logs to `~/Backups/stached/pull.log`. Every pull is checked for a complete dump before it replaces anything. The dumps include the puzzle answers, so the backup folders are owner-only.
 
-To restore on the Studio, stop the API so nobody plays mid-restore, then start it again:
+To restore on the Studio, stop the API so nobody plays mid-restore, then start it again. The database belongs to the service account, so its commands run as it, through the socket in its data folder:
 
 ```bash
 ssh -t personal-studio
 sudo launchctl bootout system/me.strelsov.stached.api
-export PATH=/opt/homebrew/opt/postgresql@17/bin:$PATH
-dropdb stached && createdb -O stached stached
-gunzip -c ~/backups/stached/stached-2026-09-30.sql.gz | psql -d stached
+cd /
+sudo -u _stached sh -c 'export PATH=/opt/homebrew/opt/postgresql@17/bin:$PATH PGHOST=/Users/_stached/.config/stached/pg
+  dropdb stached && createdb -O stached stached &&
+  gunzip -c /Users/_stached/backups/stached/stached-2026-09-30.sql.gz | psql -d stached'
 sudo launchctl bootstrap system /Library/LaunchDaemons/me.strelsov.stached.api.plist
 ```
 
@@ -267,12 +270,23 @@ To try a backup without touching production, restore it into a throwaway Postgre
 
 ## The Studio
 
-Everything runs as `sstrelsov-personal` (`ssh personal-studio`), from a clone at `~/dev/homebase`, and listens only on 127.0.0.1.
+Everything the live game runs and stores belongs to `_stached`, a hidden service account made by `scripts/service-account.sh` (Security, below). It all lives in its home, `/Users/_stached`, except the logs. The API listens only on 127.0.0.1, and Postgres only on Unix sockets.
 
-- **Services:** LaunchDaemons `me.strelsov.stached.{postgres,api,tunnel,backup}` start at boot with nobody logged in. Install them, or re-install after changing `ops/install-daemons.sh`, with `ssh -t personal-studio 'sudo ~/dev/homebase/stached-api/ops/install-daemons.sh'`. FileVault is on, so after a reboot nothing starts until the disk is unlocked.
-- **Files in `~/.config/stached/`** (all mode 600): `api.env` (the password, a generated session secret, the push keys, and settings), `puzzles.json`, `staged.json` (puzzles staged with the CLI) and its backups of `puzzles.json`, `tunnel-token`, and a log per service.
-- **Postgres** is Homebrew's `postgresql@17`, with data in `/opt/homebrew/var/postgresql@17`. Local connections authenticate as the macOS user; the API uses its own password-protected `stached` role over TCP.
+| What | Where, in `/Users/_stached` |
+|---|---|
+| The checkout the API runs from | `dev/homebase` |
+| Settings, puzzles, tunnel token | `.config/stached/` |
+| Postgres data | `.config/stached/pg/` |
+| Backups | `backups/stached/` |
+| Logs, one per service | `/Library/Logs/stached/` (from before the move: `.config/stached/old-logs/`) |
+
+- **You work as `sstrelsov-personal`** (`ssh personal-studio`), the account's operator. It's in the `_stached` group, so it can read the logs and the checkout, and it runs anything as the account with `sudo -u _stached …`, without a password. `make deploy-stached`, `scripts/stached` and the backup pulls do that for you. Never run the account's code as yourself: your own checkout, `~/dev/homebase`, runs the puzzle CLI and the tester's side of it.
+- **Services:** LaunchDaemons `me.strelsov.stached.{postgres,api,tunnel,backup}` run as `_stached` and start at boot with nobody logged in. Install them, or re-install after changing `ops/install-daemons.sh`, with `ssh -t personal-studio 'sudo ~/dev/homebase/stached-api/ops/install-daemons.sh _stached'`. FileVault is on, so after a reboot nothing starts until the disk is unlocked.
+- **Files in `.config/stached/`:** `api.env` (the password, a generated session secret, the push keys, and settings), `puzzles.json`, `staged.json` (puzzles staged with the CLI) and its backups of `puzzles.json`, and `tunnel-token`, all mode 600, so only the account reads them.
+- **Postgres** is Homebrew's `postgresql@17`, run by the account on its own data. It takes no TCP, and no socket in `/tmp`, where any account could take its place or keep it from starting. It listens only on a socket in its data folder, which only the account can enter (`DATABASE_URL=postgres://stached@localhost/stached?path=/Users/_stached/.config/stached/pg/.s.PGSQL.5432`), and lets in only `_stached`, as itself (the superuser) or as `stached`, the API's role, with no password: `ops/install-daemons.sh` writes `pg_hba.conf` and `pg_ident.conf`. So run its tools as the account, naming that folder: `sudo -u _stached psql -h /Users/_stached/.config/stached/pg -d stached`.
+- **Logs** are the account's to write and the group's to read, in a folder of root's: launchd may open them as root, so the account mustn't be able to swap one for a link to a system file.
 - **Health:** `curl -s http://127.0.0.1:3999/health` on the Studio, or `https://api.spencerstrelsov.com/health` from anywhere.
+- **The move:** before, it all ran as `sstrelsov-personal`. `stached-api/ops/move-to-service-account.sh` moved it, and left the old database, stopped, in `/opt/homebrew/var/postgresql@17-before-_stached`. Delete that once you're happy.
 
 ## Cloudflare
 
@@ -280,7 +294,11 @@ Everything runs as `sstrelsov-personal` (`ssh personal-studio`), from a clone at
 
 ## Security
 
-- The password, the admin password, the real puzzles and the VAPID private key exist only on the Studio. Changing the password (edit `STACHE_PASSWORD` in `api.env`, then `make deploy-stached`) doesn't sign anyone out.
+- **The API can reach only what its account owns.** It runs as `_stached`, which has no admin rights, no password, no login shell, no SSH access and no keys. It can't read `/Users/sstrelsov-personal`, `/Users/sstrelsov-nxb` or any other person's home, or write `/opt/homebrew`. `sudo scripts/service-account.sh --check _stached` proves all of that, as the account.
+- **Trust runs one way.** `sstrelsov-personal` may read the account's files and run commands as it; the account can do nothing as `sstrelsov-personal`. So the operator never runs code the account could change: deploys run git and restarts as the account, and the puzzle CLI's tester side runs from the operator's own checkout.
+- **The people's homes are closed to each other** (mode 700), so neither `sstrelsov-personal` nor `sstrelsov-nxb` reads the other's files. Each reaches the other only over SSH: `sstrelsov-nxb`'s key may sign in as `sstrelsov-personal` (`ssh personal-studio`), which deploys and the puzzle CLI use from the Studio.
+- **Databases take no TCP.** Any account on the Studio can connect to 127.0.0.1, and while a Postgres is down, take its port and ask the API for its password. A Postgres superuser can also run programs as the account that runs it. So the live Postgres, the tester's and `make phone`'s listen only on Unix sockets, in folders only their own account can enter.
+- The password, the admin password, the real puzzles and the VAPID private key exist only on the Studio. Changing the password (edit `STACHE_PASSWORD` in `api.env` with `sudo -u _stached`, then `make deploy-stached`) doesn't sign anyone out.
 - Changing `SESSION_SECRET` signs everyone out, and changing `ADMIN_PASSWORD` signs the admin out. Deleting a player signs that player out.
 - The API allows browsers only from the site's origins. It limits each client to 10 sign-ins and 180 other requests a minute, and caps request bodies at 16 KB. Behind the tunnel it identifies clients by Cloudflare's `CF-Connecting-IP`, which only the tunnel can set, because the API listens on loopback.
 - These limits count per IP address, so a crowd on one Wi-Fi shares them.
@@ -289,7 +307,7 @@ Everything runs as `sstrelsov-personal` (`ssh personal-studio`), from a clone at
 
 | Symptom | Look at |
 |---|---|
-| "Lost the signal" in the game | `https://api.spencerstrelsov.com/health`; on the Studio, `launchctl print system/me.strelsov.stached.api` and `~/.config/stached/me.strelsov.stached.api.log` |
+| "Lost the signal" in the game | `https://api.spencerstrelsov.com/health`; on the Studio, `launchctl print system/me.strelsov.stached.api` and `/Library/Logs/stached/me.strelsov.stached.api.log` |
 | API up, public URL down | the tunnel log, `…stached.tunnel.log` |
 | API won't start | the API log: a failing migration, a broken `puzzles.json`, or Postgres down (`…stached.postgres.log`) |
 | Everyone signed out | `SESSION_SECRET` changed, or the database was reset |

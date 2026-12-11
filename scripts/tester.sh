@@ -38,14 +38,17 @@ main() {
   echo "tester: $branch at $(git -C "$tree" log --oneline -1)"
 
   # First deploy: its settings, push keys, database and puzzles. Made-up
-  # puzzles to start; stage more with `scripts/stached --tester`.
+  # puzzles to start; stage more with `scripts/stached --tester`. Its Postgres
+  # listens only on a socket in $data, which only you can open: on TCP any
+  # account on the Studio could log in as its superuser (or pose as it, while
+  # it's down), and that superuser runs programs as you.
   if [ ! -f "$data/api.env" ]; then
     echo "tester: setting up $data"
     mkdir -p "$data" && chmod 700 "$data"
     initdb -D "$data/pg" -U postgres --auth=trust >/dev/null
     cp "$tree/stached-api/puzzles.example.json" "$data/puzzles.json"
     (umask 077 && cat >"$data/api.env") <<ENV
-DATABASE_URL=postgres://postgres@localhost:$pg_port/stached
+DATABASE_URL=postgres://postgres@localhost:$pg_port/stached?path=$data/.s.PGSQL.$pg_port
 STACHE_PASSWORD=test
 ADMIN_NAME=admin
 ADMIN_PASSWORD=admin
@@ -62,8 +65,8 @@ ENV
 
   pg_ctl -D "$data/pg" status >/dev/null ||
     pg_ctl -D "$data/pg" -l "$data/postgres.log" -w \
-      -o "-p $pg_port -k '' -c listen_addresses=localhost" start >/dev/null
-  createdb -h localhost -p "$pg_port" -U postgres stached 2>/dev/null || true
+      -o "-p $pg_port -k '$data' -c listen_addresses=''" start >/dev/null
+  createdb -h "$data" -p "$pg_port" -U postgres stached 2>/dev/null || true
 
   echo "tester: building the site"
   (cd "$tree" && bun install --frozen-lockfile &&

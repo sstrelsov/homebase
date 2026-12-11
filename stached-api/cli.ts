@@ -4,15 +4,7 @@
 // file and Postgres the way the API does as it starts, so a published puzzle
 // is served without a restart. scripts/stached runs it there from anywhere.
 // The stached-puzzles skill walks through it.
-import { spawnSync } from "node:child_process";
-import {
-  copyFileSync,
-  existsSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { homedir } from "node:os";
+import { copyFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { sql } from "bun";
 import { addDays } from "./leaderboard";
@@ -71,7 +63,6 @@ class Stop extends Error {}
  * (play), and can send its push again.
  */
 const TESTER = Boolean(process.env.STACHED_TESTER);
-const TESTER_ENV = join(homedir(), ".config/stached-tester/api.env");
 
 function puzzlesFile() {
   const file = process.env.PUZZLES_FILE;
@@ -454,7 +445,6 @@ async function stage(source: string | undefined) {
       `  ${timing(puzzle.out, change.kind, { pushed: Boolean(puzzle.pushed), extra: Boolean(copy?.extra) })}`,
     );
   }
-  if (!TESTER) toTester(outWith(merged, staged[0].date));
   console.log("\nStaged, not live. Publish it with `stached confirm`.");
 }
 
@@ -472,48 +462,14 @@ interface TesterDay {
 }
 
 /**
- * Makes the puzzles out on a day, as they'll be once what's staged is
- * published, today's on the tester, to play in its home-screen app before
- * anyone else. This CLI runs again with the tester's settings, since one
+ * What a staged puzzle's day (the first's, or that date's) puts on the
+ * tester, as JSON for its `play`: every puzzle out with it, as they'll be once
+ * what's staged is published, to play in its home-screen app before anyone
+ * else. scripts/stached hands it over after `stage`, and for `preview`: the
+ * live game runs as its own account, which can't reach the tester, and one
  * process talks to one database.
  */
-function toTester(together: Numbered[]) {
-  if (!existsSync(TESTER_ENV)) {
-    console.log("\nNo tester here to play it on: `make tester` sets one up.");
-    return;
-  }
-  const last = Math.max(...together.map((p) => p.pushed?.getTime() ?? 0));
-  const before = (p: Numbered) =>
-    p.pushed && (together.some((q) => !q.pushed) || p.pushed.getTime() < last);
-  const batch: TesterDay = {
-    out: together[0].out,
-    puzzles: together.map(plain),
-    pushed: [
-      ...Map.groupBy(together.filter(before), (p) => p.pushed?.getTime()),
-    ].map(([, push]) => push.map((p) => p.date)),
-  };
-  const played = spawnSync(
-    "bun",
-    [`--env-file=${TESTER_ENV}`, import.meta.path, "play"],
-    {
-      input: JSON.stringify(batch),
-      // Only the tester's settings: never the live game's.
-      env: { HOME: process.env.HOME, PATH: process.env.PATH },
-      encoding: "utf8",
-    },
-  );
-  console.log(
-    played.status === 0
-      ? `\n${played.stdout.trim()}`
-      : `\nCouldn't put it on the tester (is it up? \`make tester\`):\n${(played.stderr || played.stdout).trim()}`,
-  );
-}
-
-/**
- * Puts a staged puzzle's day (the first's, or that date's) on the tester, as
- * today's: every puzzle out with it, as they'll be once published.
- */
-async function preview(date: string | undefined) {
+async function testerDay(date: string | undefined) {
   if (TESTER)
     throw new Stop("On the tester, stage and confirm puzzles directly.");
   const [staged, published, pushed] = await Promise.all([
@@ -528,12 +484,23 @@ async function preview(date: string | undefined) {
         ? `Nothing staged for ${date}.`
         : "Nothing staged. Stage a puzzle first: stached stage <file>",
     );
-  // A preview publishes nothing, so no games are at stake.
+  // This publishes nothing, so no games are at stake.
   const merged = publish(published, staged, new Map(), {
     deleteGames: true,
     pushed,
   });
-  toTester(outWith(withNumbers(merged, pushed), puzzle.date));
+  const together = outWith(withNumbers(merged, pushed), puzzle.date);
+  const last = Math.max(...together.map((p) => p.pushed?.getTime() ?? 0));
+  const before = (p: Numbered) =>
+    p.pushed && (together.some((q) => !q.pushed) || p.pushed.getTime() < last);
+  const day: TesterDay = {
+    out: together[0].out,
+    puzzles: together.map(plain),
+    pushed: [
+      ...Map.groupBy(together.filter(before), (p) => p.pushed?.getTime()),
+    ].map(([, push]) => push.map((p) => p.date)),
+  };
+  console.log(JSON.stringify(day));
 }
 
 /**
@@ -678,7 +645,7 @@ if (import.meta.main) {
   try {
     if (command === "list") await list();
     else if (command === "stage") await stage(arg);
-    else if (command === "preview") await preview(arg);
+    else if (command === "tester-day") await testerDay(arg);
     else if (command === "confirm") await confirm(deleteGames);
     else if (command === "remove") await remove(arg, deleteGames);
     else if (command === "vapid-keys") await vapidKeys();

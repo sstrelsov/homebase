@@ -31,6 +31,7 @@ React 19, TypeScript, Vite 6, TanStack Router, Tailwind CSS, NextUI, Three.js (t
 | `make phone-preview` | Same with a production build, to see the link preview when sharing |
 | `make tester` | Deploy the branch you're on to the tester, an always-on copy of Stached for your phone (below) |
 | `scripts/stached` | Stage Stached puzzles (onto the tester, to play first) and publish them, on the Studio (below) |
+| `sudo scripts/service-account.sh _name` | On the Studio: make a hidden, keyless service account for a public service (below) |
 
 ## Deployment
 
@@ -41,9 +42,10 @@ Static SPA on GitHub Pages, deployed by CI (`.github/workflows/ci.yml`). Every p
 Unlisted Connections-style game with a stache group and a leaderboard. **[`stached-api/README.md`](stached-api/README.md) is the full guide**: architecture, puzzles, deploys, migrations, backups, the Studio and Cloudflare setup, and troubleshooting. The rules that matter most:
 
 - The UI is `src/pages/Stached.tsx` and `src/stached/`; the API is `stached-api/` (dependency-free Bun + Postgres), running on the Mac Studio behind a Cloudflare Tunnel at `https://api.spencerstrelsov.com`.
-- **This repo is public.** The real puzzles and the password live only on the Studio (`~/.config/stached/`). Never commit them; `stached-api/puzzles.example.json` is the made-up stand-in.
+- **The live game runs as its own keyless service account, `_stached`,** which owns everything it runs and stores, in `/Users/_stached` (the checkout, `.config/stached/`, Postgres, backups). It has no admin rights, password, SSH or keys, can't read the people's homes and can't write `/opt/homebrew`. `sstrelsov-personal` (`ssh personal-studio`) operates it with `sudo -u _stached`, no password needed; the Makefile, `scripts/stached` and the backup pulls already do. Never run the account's code as another account. A new public service gets its own account from `sudo scripts/service-account.sh _name` (its usage is at the top). See The Studio and Security in the README.
+- **This repo is public.** The real puzzles and the password live only on the Studio (`/Users/_stached/.config/stached/`). Never commit them; `stached-api/puzzles.example.json` is the made-up stand-in.
 - **Schema changes are new numbered files in `stached-api/migrations/`.** They apply on API boot. Never edit a shipped migration.
-- **Deploy the API with `make deploy-stached`** (it backs up first). Deploy it before merging a site change that needs a new endpoint, since merging deploys the site.
+- **Deploy the API with `make deploy-stached`** (it backs up first, and runs as the service account). Deploy it before merging a site change that needs a new endpoint, since merging deploys the site.
 - **Publish puzzles with the puzzle CLI, `scripts/stached`** (`stage`, `confirm`, `list`), never by editing `puzzles.json`. It runs on the Studio, from anywhere, and needs no deploy. `stage` also makes the puzzle today's on the tester (below), so Spencer plays it in the tester's home-screen app before anyone else. A missed day's puzzle (dated that day) can come out any later day and still count: staged before that day's push, it shares it; after, it gets its own, as an extra puzzle. Puzzles are numbered in the order they go out, so a number sent in a push never changes (only taking a puzzle down with `remove` moves the ones after it). **The [`stached-puzzles`](.claude/skills/stached-puzzles/SKILL.md) skill** walks through it.
 - Editing or removing a puzzle that people have played deletes their games for it, so the CLI refuses without `--delete-games`. Only Spencer decides that.
 - Each puzzle sends one push notification to the home-screen apps that turned them on when home asked (in a browser tab, home asks you to add the app first), on the day it comes out: at 9:12am New York time, together with the others out that day, or right away if it's published after that (`confirm` sends it; a missed day's then says "Extra puzzle"). It counts for 24 hours from its own push. The VAPID private key lives only in the Studio's `api.env`.
