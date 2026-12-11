@@ -328,11 +328,48 @@ describe("the guest list", () => {
     expect(() => game.photo(photo)).toThrow("No such photo");
   });
 
-  test("can't change during a game", () => {
-    const { game } = party();
-    expect(() => game.setGuests(["X", "Y"])).toThrow(
-      "A game is on. Reset it first",
+  test("during a game, takes late guests, who sign in and play the next one", () => {
+    const { game, me } = party(["ann lee", "Bo"]);
+    game.setGuests(["Ann  Lee", "Bo", "Cy"]);
+    expect(game.host().players.map((p) => p.name)).toEqual([
+      "Ann Lee",
+      "Bo",
+      "Cy",
+    ]);
+    expect(me("ann lee")).toMatchObject({ name: "Ann Lee", state: "hunting" });
+    expect(game.login("cy")).toEqual({ name: "Cy" });
+    const cy = game.join("Cy").token;
+    const photo = game.setPhoto(cy, JPEG);
+    expect(game.me(cy)).toMatchObject({ state: "late", photo });
+    game.reset();
+    game.start(TASKS);
+    expect(game.me(cy).state).toBe("hunting");
+  });
+
+  test("keeps the game's players on it, in or out, until the game ends", () => {
+    const { game, kill } = party(["Ann", "Bo", "Cy"]);
+    game.setGuests(["Ann", "Bo", "Cy", "Di"]);
+    kill("Cy");
+    expect(() => game.setGuests(["Ann", "Bo", "Di"])).toThrow(
+      "Cy is in this game. End the game first",
     );
+    expect(() => game.setGuests(["Ann", "Bob", "Cy", "Di"])).toThrow(
+      "Bo is in this game. End the game first",
+    );
+    expect(() => game.setGuests(["Di"])).toThrow(
+      "Ann, Bo, and Cy are in this game. End the game first",
+    );
+    expect(game.host().players.map((p) => p.name)).toEqual([
+      "Ann",
+      "Bo",
+      "Cy",
+      "Di",
+    ]);
+    // A guest who isn't playing can go.
+    game.setGuests(["Ann", "Bo", "Cy"]);
+    game.reset();
+    game.setGuests(["Ann"]);
+    expect(game.host().players.map((p) => p.name)).toEqual(["Ann"]);
   });
 });
 
@@ -581,6 +618,26 @@ describe("reset", () => {
       kills: [],
     });
     expect(me("Bo")).toMatchObject({ state: "hunting", task: null });
+  });
+});
+
+describe("starting over", () => {
+  test("deletes every guest, photo, sign-in and game, as on a fresh install", () => {
+    const { game, token, kill } = party();
+    const photo = game.setPhoto(token("Ann"), JPEG);
+    kill("Bo");
+    game.startOver();
+    expect(game.host()).toEqual(fresh().host());
+    expect(game.board()).toEqual(fresh().board());
+    expect(() => game.me(token("Ann"))).toThrow("Sign in again");
+    expect(() => game.login("Ann")).toThrow("Not on the list");
+    expect(() => game.photo(photo)).toThrow("No such photo");
+
+    game.setGuests(["Ann", "Bo"]);
+    const ann = game.join("Ann").token;
+    game.join("Bo");
+    game.start(TASKS);
+    expect(game.me(ann)).toMatchObject({ state: "hunting", photo: null });
   });
 });
 

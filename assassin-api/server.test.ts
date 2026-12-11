@@ -1,7 +1,7 @@
 // A whole party over HTTP: the host lists the guests, fake guests sign in on
 // the website and in the game, take selfies, and play to a winner through the
-// API, with a refusal, an undo and a freed phone on the way. Then what each
-// port refuses.
+// API, with a late guest, refusals, an undo and a freed phone on the way.
+// Then starting over, and what each port refuses.
 import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -23,20 +23,6 @@ writeFileSync(join(build, "27", "index.html"), "the game");
 writeFileSync(join(build, "assets", "app.js"), "code");
 
 const db = () => new Game(new Database(":memory:", { strict: true }));
-const game = db();
-const site = servePublic({ game, origins: [SITE], port: 0 });
-const party = serveGame({
-  game,
-  password: "secret",
-  port: 0,
-  hostname: "127.0.0.1",
-  site: build,
-});
-afterAll(() => {
-  site.stop();
-  party.stop();
-  rmSync(build, { recursive: true });
-});
 
 interface Call {
   token?: string;
@@ -69,21 +55,54 @@ async function call<T>(
   return { status: res.status, headers: res.headers, data: data as T };
 }
 
-/** The website's API, as the site calls it through the tunnel. */
-const web = <T>(path: string, options: Call = {}) =>
-  call<T>(site, path, {
-    ...options,
-    headers: {
-      origin: SITE,
-      "cf-connecting-ip": "1.1.1.1",
-      ...options.headers,
-    },
+/** A new game's two ports, and calls to them as the site and phones make. */
+function serve() {
+  const game = db();
+  const site = servePublic({ game, origins: [SITE], port: 0 });
+  const party = serveGame({
+    game,
+    password: "secret",
+    port: 0,
+    hostname: "127.0.0.1",
+    site: build,
   });
-/** The game's API, on the home Wi-Fi. */
-const api = <T>(path: string, options: Call = {}) =>
-  call<T>(party, `/api${path}`, options);
-const host = (path = "", body?: unknown) =>
-  api<Host>(`/host${path}`, { token: "secret", body });
+  /** The game's API, on the home Wi-Fi. */
+  const api = <T>(path: string, options: Call = {}) =>
+    call<T>(party, `/api${path}`, options);
+  return {
+    party,
+    /** The website's API, as the site calls it through the tunnel. */
+    web: <T>(path: string, options: Call = {}) =>
+      call<T>(site, path, {
+        ...options,
+        headers: {
+          origin: SITE,
+          "cf-connecting-ip": "1.1.1.1",
+          ...options.headers,
+        },
+      }),
+    api,
+    host: (path = "", body?: unknown) =>
+      api<Host>(`/host${path}`, { token: "secret", body }),
+    /** A selfie, sent from a guest's phone. */
+    selfie: (token: string) =>
+      api<{ photo: string }>("/photo", {
+        token,
+        body: JPEG,
+        headers: { "content-type": "image/jpeg" },
+      }),
+    stop() {
+      site.stop();
+      party.stop();
+    },
+  };
+}
+
+const { party, web, api, host, selfie, stop } = serve();
+afterAll(() => {
+  stop();
+  rmSync(build, { recursive: true });
+});
 
 describe("a party, start to finish", () => {
   test("plays out over both ports", async () => {
@@ -117,12 +136,7 @@ describe("a party, start to finish", () => {
     );
 
     // Ann's selfie.
-    const shot = await api<{ photo: string }>("/photo", {
-      token: phone("Ann"),
-      body: JPEG,
-      headers: { "content-type": "image/jpeg" },
-    });
-    const photo = shot.data.photo;
+    const photo = (await selfie(phone("Ann"))).data.photo;
     const image = await fetch(new URL(`/api/photos/${photo}.jpg`, party.url));
     expect(image.headers.get("content-type")).toBe("image/jpeg");
     expect(new Uint8Array(await image.arrayBuffer())).toEqual(JPEG);
@@ -132,6 +146,25 @@ describe("a party, start to finish", () => {
     ).toBe("on");
     const me = async (name: string) =>
       (await api<Me>("/me", { token: phone(name) })).data;
+
+    // Ed comes late: the host adds him, and he signs in, takes his selfie and
+    // waits for the next game. Bo stays on the list till this one ends.
+    const late = await host("/guests", { names: [...names, "Ed"] });
+    expect(late.data.players.map((p) => p.name)).toEqual([...names, "Ed"]);
+    expect((await web("/login", { body: { name: "ed" } })).data).toEqual({
+      name: "Ed",
+    });
+    const ed = await api<Session>("/join", { body: { name: "Ed" } });
+    phones.set("Ed", ed.data.token);
+    expect((await selfie(phone("Ed"))).status).toBe(200);
+    expect((await me("Ed")).state).toBe("late");
+    expect(
+      await host("/guests", { names: ["Ann", "Cy", "Di", "Ed"] }),
+    ).toMatchObject({
+      status: 409,
+      data: { error: "Bo is in this game. End the game first" },
+    });
+
     const targetOf = async (name: string) => {
       const mine = await me(name);
       return mine.state === "hunting" ? mine.target.name : "";
@@ -212,8 +245,36 @@ describe("a party, start to finish", () => {
     // Reset: back to the lobby, everyone still signed in.
     await host("/reset", {});
     expect((await me("Ann")).state).toBe("lobby");
+    expect((await me("Ed")).state).toBe("lobby");
     expect((await api<Board>("/board")).data.phase).toBe("lobby");
   });
+});
+
+test("starting over deletes everyone, and signs their phones out", async () => {
+  const { web, api, host, selfie, stop } = serve();
+  await host("/guests", { names: ["Ann", "Bo"] });
+  const join = async (name: string) =>
+    (await api<Session>("/join", { body: { name } })).data.token;
+  const ann = await join("Ann");
+  await join("Bo");
+  const { photo } = (await selfie(ann)).data;
+  await host("/start", { tasks: ["Wave", "Bow"] });
+
+  expect((await host("/start-over", {})).data).toEqual({
+    phase: "lobby",
+    players: [],
+    last: null,
+  });
+  expect((await api<Board>("/board")).data).toMatchObject({
+    phase: "lobby",
+    players: [],
+  });
+  expect((await api("/me", { token: ann })).status).toBe(401);
+  expect((await api(`/photos/${photo}.jpg`)).status).toBe(404);
+  expect((await web("/login", { body: { name: "Ann" } })).status).toBe(404);
+  // The host's password stays.
+  expect((await host()).status).toBe(200);
+  stop();
 });
 
 test("refusals come back with their reasons", async () => {
@@ -243,7 +304,13 @@ describe("the website's port", () => {
   test("answers only sign-in and the drink menu", async () => {
     for (const path of ["/board", "/me", "/host", "/api/board", "/27"])
       expect((await web(path)).status).toBe(404);
-    for (const path of ["/claim", "/join", "/photo", "/host/reset"])
+    for (const path of [
+      "/claim",
+      "/join",
+      "/photo",
+      "/host/reset",
+      "/host/start-over",
+    ])
       expect((await web(path, { body: {} })).status).toBe(404);
     expect((await web("/health")).data).toBe("ok");
   });

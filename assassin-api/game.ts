@@ -186,13 +186,12 @@ export class Game {
   }
 
   /**
-   * Sets the guest list, between games. Guests still on it keep their
-   * sign-ins and selfies.
+   * Sets the guest list, at any time. Guests still on it keep their
+   * sign-ins and selfies, and those added during a game play the next one.
+   * The game's players stay on it until the game ends.
    */
   setGuests(names: string[]) {
-    const { guests, phase } = this.load();
-    if (phase !== "lobby")
-      throw new Refusal(409, "A game is on. Reset it first");
+    const { guests } = this.load();
     const list = tidy(names);
     if (list.length > MAX_GUESTS)
       throw new Refusal(400, `${MAX_GUESTS} guests at most`);
@@ -204,6 +203,14 @@ export class Game {
       if (byKey.has(nameKey(name)))
         throw new Refusal(400, `Two guests are named ${name}`);
       byKey.set(nameKey(name), name);
+    }
+    const playing = guests
+      .filter((guest) => guest.seat !== null && !byKey.has(nameKey(guest.name)))
+      .map((guest) => guest.name);
+    if (playing.length) {
+      const who = new Intl.ListFormat("en").format(playing);
+      const are = playing.length > 1 ? "are" : "is";
+      throw new Refusal(409, `${who} ${are} in this game. End the game first`);
     }
 
     this.db.transaction(() => {
@@ -318,6 +325,15 @@ export class Game {
       this.db.run(
         "update players set seat = null, task1 = null, task2 = null, pick = null, claim = null",
       );
+    })();
+  }
+
+  /** Starts over, as on a fresh install: no guests, photos or games. */
+  startOver() {
+    this.db.transaction(() => {
+      this.db.run("delete from kills");
+      this.db.run("delete from players");
+      this.db.run("delete from photos");
     })();
   }
 

@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
+import { ApiError } from "../stached/api";
 import { api, ON_WEBSITE, websiteName } from "./api";
 import css from "./assassin.module.css";
 import { MENU, MENU_SUBTITLE, MENU_TITLE } from "./drinks";
@@ -35,6 +36,19 @@ const Menu = ({ foot, wifi }: { foot?: ReactNode; wifi?: boolean }) => (
 /** The website's one page: sign-in by name, then the drink menu. */
 export const WebsiteGuest = () => {
   const [name, setName] = useState(websiteName.load);
+
+  // A name no longer on the list, after the host took it off or started
+  // over, signs this phone out.
+  useEffect(() => {
+    const kept = websiteName.load();
+    if (!kept) return;
+    api.login(kept).catch((err: unknown) => {
+      if (!(err instanceof ApiError && err.status === 404)) return;
+      websiteName.save(null);
+      setName(null);
+    });
+  }, []);
+
   if (name) return <Menu wifi />;
   return (
     <SignIn

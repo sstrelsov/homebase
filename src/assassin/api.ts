@@ -67,6 +67,9 @@ export const api = {
     game<Host>("/host/undo", { token: password, body: { kill } }),
   reset: (password: string) =>
     game<Host>("/host/reset", { token: password, body: {} }),
+  /** Deletes every guest, photo and game, as on a fresh install. */
+  startOver: (password: string) =>
+    game<Host>("/host/start-over", { token: password, body: {} }),
 };
 
 /** Something this phone keeps, in local storage. */

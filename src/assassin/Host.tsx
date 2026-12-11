@@ -203,27 +203,93 @@ const Lines = ({
   </section>
 );
 
-/** Before a game: Start, the guest list and the tasks. */
+type Act = ReturnType<typeof usePoll<HostView>>["act"];
+
+/**
+ * The guest list to edit, before or during a game, with the game's refusal
+ * under it: its players stay on it until the game ends.
+ */
+const GuestList = ({
+  host,
+  busy,
+  act,
+  password,
+}: {
+  host: HostView;
+  busy: boolean;
+  act: Act;
+  password: string;
+}) => {
+  const saved = host.players.map((p) => p.name);
+  const [names, setNames] = useState(() => saved.join("\n"));
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const changed = lines(names).join("\n") !== saved.join("\n");
+
+  const save = () => {
+    const list = lines(names);
+    const kept = new Set(list.map(nameKey));
+    const gone = host.players.filter((p) => !kept.has(nameKey(p.name)));
+    // The game refuses to take off its players, so it asks nothing then.
+    if (
+      gone.length &&
+      !gone.some((p) => p.playing) &&
+      !confirm(
+        `Take ${gone.map((p) => p.name).join(", ")} off the list? Their photos go too.`,
+      )
+    )
+      return;
+    setRefusal(null);
+    act(() =>
+      api.guests(password, list).catch((err: Error) => {
+        setRefusal(err.message);
+        return api.host(password);
+      }),
+    );
+  };
+
+  return (
+    <Lines
+      label="Edit the guest list"
+      hint="One name per line. Guests sign in with these names."
+      value={names}
+      onChange={(next) => {
+        setNames(next);
+        setRefusal(null);
+      }}
+    >
+      <button
+        type="button"
+        disabled={busy || !changed}
+        onClick={save}
+        className={css.button}
+      >
+        Save the guest list
+      </button>
+      {refusal && (
+        <p role="alert" className={css.error}>
+          {refusal}
+        </p>
+      )}
+    </Lines>
+  );
+};
+
+/** Before a game: Start, the guests and their list, and the tasks. */
 const Lobby = ({
   host,
   busy,
-  guests,
-  onGuests,
+  children,
   onStart,
 }: {
   host: HostView;
   busy: boolean;
-  guests: ReactNode;
-  onGuests: (names: string[]) => void;
+  children: ReactNode;
   onStart: (tasks: string[]) => void;
 }) => {
-  const saved = host.players.map((p) => p.name);
-  const [names, setNames] = useState(() => saved.join("\n"));
   const [tasks, setTasks] = useState(
     () => taskDraft.load() ?? TASKS.join("\n"),
   );
   const signedIn = host.players.filter((p) => p.phone).length;
-  const changed = lines(names).join("\n") !== saved.join("\n");
   return (
     <>
       <button
@@ -234,27 +300,7 @@ const Lobby = ({
       >
         Start the game with {signedIn}
       </button>
-      {host.players.length > 0 && (
-        <section className={css.block}>
-          <span className={css.sc}>Guests</span>
-          {guests}
-        </section>
-      )}
-      <Lines
-        label="Edit the guest list"
-        hint="One name per line. Guests sign in with these names."
-        value={names}
-        onChange={setNames}
-      >
-        <button
-          type="button"
-          disabled={busy || !changed}
-          onClick={() => onGuests(lines(names))}
-          className={css.button}
-        >
-          Save the guest list
-        </button>
-      </Lines>
+      {children}
       <Lines
         label="Tasks"
         hint="One per line, at least 2. Each card gets two at random, and its holder picks one."
@@ -309,6 +355,8 @@ const Signed = ({
   const load = useCallback(() => api.host(password), [password]);
   const { data: host, error, busy, act } = usePoll(load);
   const [home, setHome] = useState<string | null>(null);
+  /** Counts starts over, to clear the lists the host was typing. */
+  const [fresh, setFresh] = useState(0);
 
   useEffect(() => {
     api.address().then(
@@ -331,16 +379,26 @@ const Signed = ({
 
   const [line, next] = status(host);
   const guests = (
-    <Guests
-      host={host}
-      busy={busy}
-      onSignOut={(name) => {
-        if (
-          confirm(`Sign ${name} out? Then they can sign in on another phone.`)
-        )
-          act(() => api.free(password, name));
-      }}
-    />
+    <>
+      {host.players.length > 0 && (
+        <section className={css.block}>
+          <span className={css.sc}>Guests</span>
+          <Guests
+            host={host}
+            busy={busy}
+            onSignOut={(name) => {
+              if (
+                confirm(
+                  `Sign ${name} out? Then they can sign in on another phone.`,
+                )
+              )
+                act(() => api.free(password, name));
+            }}
+          />
+        </section>
+      )}
+      <GuestList host={host} busy={busy} act={act} password={password} />
+    </>
   );
   return (
     <Paper className={css.host}>
@@ -349,22 +407,9 @@ const Signed = ({
       {alert}
       {host.phase === "lobby" ? (
         <Lobby
+          key={fresh}
           host={host}
           busy={busy}
-          guests={guests}
-          onGuests={(names) => {
-            const kept = new Set(names.map(nameKey));
-            const gone = host.players
-              .map((p) => p.name)
-              .filter((name) => !kept.has(nameKey(name)));
-            if (
-              !gone.length ||
-              confirm(
-                `Take ${gone.join(", ")} off the list? Their photos go too.`,
-              )
-            )
-              act(() => api.guests(password, names));
-          }}
           onStart={(tasks) => {
             const waiting = host.players.filter((p) => !p.phone).length;
             if (
@@ -375,7 +420,9 @@ const Signed = ({
             )
               act(() => api.start(password, tasks));
           }}
-        />
+        >
+          {guests}
+        </Lobby>
       ) : (
         <>
           {host.last && (
@@ -417,13 +464,29 @@ const Signed = ({
           >
             End the game
           </button>
-          <section className={css.block}>
-            <span className={css.sc}>Guests</span>
-            {guests}
-          </section>
+          {guests}
         </>
       )}
       <Pages home={home} />
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          if (
+            confirm(
+              "Start over? This deletes everyone and their photos, and ends any game.",
+            )
+          )
+            act(() => api.startOver(password)).then((done) => {
+              if (!done) return;
+              taskDraft.save(null);
+              setFresh((n) => n + 1);
+            });
+        }}
+        className={css.button}
+      >
+        Start over
+      </button>
     </Paper>
   );
 };

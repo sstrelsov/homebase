@@ -298,6 +298,9 @@ export function serveGame(options: {
       case "POST /host/reset":
         game.reset();
         break;
+      case "POST /host/start-over":
+        game.startOver();
+        break;
       default:
         return fail(404, "Not found");
     }

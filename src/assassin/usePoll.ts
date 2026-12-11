@@ -7,7 +7,7 @@ const EVERY_MS = 4000;
 /**
  * Loads `fetch` now, every few seconds while the page is on screen, and as it
  * comes back on screen. `act` sends a tap's request, whose answer replaces the
- * data, and is `busy` till it's back. Only the newest request's answer lands,
+ * data, and is `busy` till it's back; it resolves to whether it worked. Only the newest request's answer lands,
  * and no poll starts while a tap is out, so the tap's answer or refusal
  * always lands and an older poll can't undo it. A failure keeps the last
  * data. `fetch` must keep its identity between renders.
@@ -24,12 +24,13 @@ export function usePoll<T>(fetch: () => Promise<T>) {
     const ticket = ++newest.current;
     return request().then(
       (next) => {
-        if (ticket !== newest.current) return;
+        if (ticket !== newest.current) return false;
         setData(next);
         setError(null);
+        return true;
       },
       (err: unknown) => {
-        if (ticket !== newest.current) return;
+        if (ticket !== newest.current) return false;
         // A tap's own refusal, such as a photo that won't open, keeps its words.
         setError(
           err instanceof ApiError
@@ -39,6 +40,7 @@ export function usePoll<T>(fetch: () => Promise<T>) {
                 err instanceof Error ? err.message : "Something broke",
               ),
         );
+        return false;
       },
     );
   }, []);
@@ -60,7 +62,7 @@ export function usePoll<T>(fetch: () => Promise<T>) {
     (request: () => Promise<T>) => {
       taps.current++;
       setBusy(true);
-      run(request).finally(() => setBusy(--taps.current > 0));
+      return run(request).finally(() => setBusy(--taps.current > 0));
     },
     [run],
   );
