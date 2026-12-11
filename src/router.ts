@@ -148,6 +148,44 @@ const stachedDayRoute = createRoute({
   head: ({ params }) => ({ meta: [{ title: `Stached · ${params.date}` }] }),
 });
 
+// The party game: its pages on the website and on the home Wi-Fi
+// (src/assassin/api.ts). Unlisted like Stached, from one chunk.
+const assassinPage = () => import("./pages/Assassin");
+
+const assassinRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/27",
+  component: lazyRouteComponent(assassinPage),
+  head: () => ({
+    meta: [{ title: "27" }, { name: "robots", content: "noindex, nofollow" }],
+  }),
+});
+
+const assassinGuestRoute = createRoute({
+  getParentRoute: () => assassinRoute,
+  path: "/",
+  component: lazyRouteComponent(assassinPage, "AssassinGuest"),
+});
+
+const assassinDrinksRoute = createRoute({
+  getParentRoute: () => assassinRoute,
+  path: "drinks",
+  component: lazyRouteComponent(assassinPage, "AssassinDrinks"),
+});
+
+const assassinTvRoute = createRoute({
+  getParentRoute: () => assassinRoute,
+  path: "tv",
+  component: lazyRouteComponent(assassinPage, "AssassinTv"),
+});
+
+const assassinHostRoute = createRoute({
+  getParentRoute: () => assassinRoute,
+  path: "host",
+  component: lazyRouteComponent(assassinPage, "AssassinHost"),
+  head: () => ({ meta: [{ title: "27 Host" }] }),
+});
+
 // Dev only: the admin's past runs and puzzle staging, on made-up data
 // (src/stached/mockups/). Made inside the check, so a production build leaves
 // them out entirely.
@@ -180,6 +218,12 @@ const routeTree = rootRoute.addChildren([
     stachedAdminRoute,
     stachedPastRoute,
     stachedDayRoute,
+  ]),
+  assassinRoute.addChildren([
+    assassinGuestRoute,
+    assassinDrinksRoute,
+    assassinTvRoute,
+    assassinHostRoute,
   ]),
   ...devRoutes,
 ]);

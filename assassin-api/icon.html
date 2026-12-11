@@ -1,0 +1,45 @@
+<!doctype html>
+<!--
+  The host app's home-screen icon, in the game's look: cream paper, a double
+  rule and a bordeaux wax seal. Draw it at 512 pixels, then shrink it:
+
+    shell=$(command ls -d ~/Library/Caches/ms-playwright/chromium_headless_shell-*/chrome-*/chrome-headless-shell | tail -1)
+    "$shell" --headless --hide-scrollbars --force-device-scale-factor=1 \
+      --window-size=512,512 --virtual-time-budget=10000 \
+      --screenshot=public/images/party27-host-v1-512.png "file://$PWD/assassin-api/icon.html"
+    for size in 180 192; do magick public/images/party27-host-v1-512.png \
+      -resize ${size}x${size} public/images/party27-host-v1-$size.png; done
+
+  iOS keeps the icon it saved, so a new one needs a new file name (v2), in
+  vite.config.mts and public/27/host/manifest.json too.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;1,500&display=block">
+<style>
+  html, body { margin: 0; width: 512px; height: 512px; overflow: hidden; }
+  body { position: relative; background: #f6efe2; font-family: "Cormorant Garamond", Georgia, serif; }
+  .rule { position: absolute; inset: 50px; border: 3px solid #cdbfa7; }
+  .rule + .rule { inset: 63px; border-width: 2px; }
+  .seal {
+    position: absolute; left: 50%; top: 45%; width: 236px; height: 236px; translate: -50% -50%;
+    border-radius: 48% 52% 50% 50% / 52% 47% 53% 48%;
+    background: radial-gradient(circle at 38% 34%, #b2443f, #8c2b2b 55%, #6d1f20);
+    box-shadow: inset 0 0 0 22px rgba(0, 0, 0, 0.12), 0 6px 12px rgba(0, 0, 0, 0.25);
+    display: grid; place-items: center;
+    color: #f3d9c9; font-style: italic; font-weight: 500; font-size: 142px; line-height: 1;
+  }
+  .seal span { translate: -4px -8px; }
+  .host {
+    position: absolute; left: 0; right: 0; bottom: 96px; text-align: center;
+    color: #2a2019; font-weight: 600; font-size: 32px; letter-spacing: 0.32em; text-indent: 0.32em;
+  }
+</style>
+</head>
+<body>
+  <div class="rule"></div><div class="rule"></div>
+  <div class="seal"><span>27</span></div>
+  <div class="host">HOST</div>
+</body>
+</html>

@@ -1,4 +1,4 @@
-.PHONY: phone phone-preview phone-live-data tester deploy-stached stached-backup stached-backup-install
+.PHONY: phone phone-preview phone-live-data tester deploy-stached deploy-27 stached-backup stached-backup-install
 
 # Play the site on your phone: local API + dev server behind Tailscale Serve,
 # with a QR code to scan. See scripts/phone.sh.
@@ -30,6 +30,14 @@ tester:
 # migrations as it starts. See stached-api/ops/deploy.sh.
 deploy-stached:
 	ssh personal-studio 'bash -s' $(CURRENT_BRANCH) < stached-api/ops/deploy.sh
+
+# Ship the party game (assassin-api/) to the Studio: the branch you're on
+# here, as it is on GitHub. It backs up the game, builds the game's pages and
+# restarts the server. See assassin-api/ops/deploy.sh.
+deploy-27:
+	@git fetch -q origin $(CURRENT_BRANCH) && [ "$$(git rev-parse HEAD)" = "$$(git rev-parse FETCH_HEAD)" ] || \
+	  { echo "deploy-27: push $(CURRENT_BRANCH) first; it deploys what's on GitHub" >&2; exit 1; }
+	ssh personal-studio 'bash -s' $(CURRENT_BRANCH) < assassin-api/ops/deploy.sh
 
 # Pull a fresh copy of the Stached database from the Studio to ~/Backups/stached.
 stached-backup:

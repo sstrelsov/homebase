@@ -1,0 +1,451 @@
+// The game's rules over SQLite, kept apart from server.ts so tests can run
+// them on a database in memory.
+//
+// The host types the guest list, and guests sign in by name. At the start,
+// the guests signed in to the game sit in one ring, shuffled, and each draws
+// a task from the host's list. Everyone hunts the next player still in, and
+// must get them to do their task. A hunter says they got their target, and
+// the target answers: on yes the target is out, and the hunter takes over the
+// target's target and task; on no nothing changes. Undo brings the last one
+// out back to their seat, and gives the hunter their old task back. The last
+// player in wins.
+import type { Database } from "bun:sqlite";
+import { readdirSync, readFileSync } from "node:fs";
+import type { Board, Face, Host, Me, Phase, Session } from "./views";
+
+/** A request the game turns down, with the HTTP status to answer it with. */
+export class Refusal extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+interface Player {
+  id: number;
+  name: string;
+  /** The game's token, on the one phone signed in to the game. */
+  token: string | null;
+  photo: string | null;
+  /** Null outside a game. */
+  seat: number | null;
+  task: string | null;
+  /** The target this player says they got, until the target answers. */
+  claim: number | null;
+}
+
+interface Kill {
+  id: number;
+  hunter: number;
+  target: number;
+  /** The hunter's task before they took the target's. */
+  task: string;
+  at: number;
+}
+
+const MAX_GUESTS = 200;
+const MAX_NAME = 24;
+const MAX_TASKS = 100;
+const MAX_TASK = 100;
+/** Kills on the leaderboard. */
+const RECENT_KILLS = 5;
+/** A selfie's largest size. The site sends about 50 KB, at 512 pixels. */
+export const MAX_PHOTO = 300 * 1024;
+
+/** 128 random bits, base64url: a phone's secret, or a selfie's id. */
+const newToken = () =>
+  Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url");
+
+/**
+ * A name as a guest might type it: case, spacing and curly apostrophes (an
+ * iPhone's) don't count.
+ */
+const nameKey = (name: string) =>
+  name
+    .normalize("NFC")
+    .replace(/[\u2018\u2019]/g, "'")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+
+/** Lines as the host typed them, trimmed, without the blank ones. */
+const tidy = (lines: string[]) =>
+  lines.map((line) => line.trim().replace(/\s+/g, " ")).filter(Boolean);
+
+/** A fair shuffle, with crypto randomness (its modulo bias is under 1e-7). */
+function shuffle<T>(items: T[]): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1);
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+const face = (player: Player): Face => ({
+  name: player.name,
+  photo: player.photo,
+});
+
+const MIGRATIONS = new URL("./migrations/", import.meta.url);
+
+/**
+ * Applies migrations/*.sql in filename order, each once and in its own
+ * transaction, counting them in SQLite's user_version. A shipped migration is
+ * never edited: add the next numbered file.
+ */
+function migrate(db: Database) {
+  const files = readdirSync(MIGRATIONS)
+    .filter((file) => /^\d{4}_[\w-]+\.sql$/.test(file))
+    .sort();
+  const { user_version: done } = db
+    .query<{ user_version: number }, []>("pragma user_version")
+    .get() ?? { user_version: 0 };
+  files.slice(done).forEach((file, i) => {
+    const text = readFileSync(new URL(file, MIGRATIONS), "utf8");
+    db.transaction(() => {
+      db.run(text);
+      db.run(`pragma user_version = ${done + i + 1}`);
+    })();
+  });
+}
+
+export class Game {
+  constructor(private readonly db: Database) {
+    migrate(db);
+  }
+
+  /**
+   * The guest list in the order the host typed it, the game's players in
+   * ring order, the kills in order, who got whom, the players still in (in
+   * ring order) and the phase.
+   */
+  private load() {
+    const guests = this.db
+      .query<Player, []>("select * from players order by id")
+      .all();
+    const players = guests
+      .filter((player) => player.seat !== null)
+      .sort((a, b) => Number(a.seat) - Number(b.seat));
+    const kills = this.db
+      .query<Kill, []>("select * from kills order by id")
+      .all();
+    const gotBy = new Map(kills.map((kill) => [kill.target, kill.hunter]));
+    const alive = players.filter((player) => !gotBy.has(player.id));
+    const phase: Phase = !players.length
+      ? "lobby"
+      : alive.length > 1
+        ? "on"
+        : "over";
+    const name = (id: number) =>
+      guests.find((guest) => guest.id === id)?.name ?? "";
+    return { guests, players, kills, gotBy, alive, phase, name };
+  }
+
+  /** The guest with this name, however they typed it. */
+  private guest(name: string) {
+    const guest = this.load().guests.find(
+      (g) => nameKey(g.name) === nameKey(name),
+    );
+    if (!guest) throw new Refusal(404, "Not on the list");
+    return guest;
+  }
+
+  /** The guest signed in to the game on the phone with this token. */
+  private find(token: string) {
+    const game = this.load();
+    // The host freeing the name, or taking it off the list, ends the token.
+    const player = token
+      ? game.guests.find((guest) => guest.token === token)
+      : undefined;
+    if (!player) throw new Refusal(401, "Sign in again");
+    return { ...game, player };
+  }
+
+  /** The signed-in player, still in, in a game still going. */
+  private inPlay(token: string) {
+    const game = this.find(token);
+    if (game.player.seat === null)
+      throw new Refusal(
+        409,
+        game.phase === "lobby"
+          ? "The game hasn't started"
+          : "You're in the next game",
+      );
+    if (game.gotBy.has(game.player.id)) throw new Refusal(409, "You're out");
+    if (game.phase === "over") throw new Refusal(409, "The game is over");
+    return game;
+  }
+
+  /**
+   * Sets the guest list, between games. Guests still on it keep their
+   * sign-ins and selfies.
+   */
+  setGuests(names: string[]) {
+    const { guests, phase } = this.load();
+    if (phase !== "lobby")
+      throw new Refusal(409, "A game is on. Reset it first");
+    const list = tidy(names);
+    if (list.length > MAX_GUESTS)
+      throw new Refusal(400, `${MAX_GUESTS} guests at most`);
+    const long = list.find((name) => name.length > MAX_NAME);
+    if (long)
+      throw new Refusal(400, `Keep names to ${MAX_NAME} letters: ${long}`);
+    const byKey = new Map<string, string>();
+    for (const name of list) {
+      if (byKey.has(nameKey(name)))
+        throw new Refusal(400, `Two guests are named ${name}`);
+      byKey.set(nameKey(name), name);
+    }
+
+    this.db.transaction(() => {
+      for (const guest of guests) {
+        const name = byKey.get(nameKey(guest.name));
+        byKey.delete(nameKey(guest.name));
+        if (name === undefined) {
+          this.db.run("delete from players where id = ?", [guest.id]);
+          this.db.run("delete from photos where id = ?", [guest.photo]);
+        } else
+          this.db.run("update players set name = ? where id = ?", [
+            name,
+            guest.id,
+          ]);
+      }
+      for (const name of byKey.values())
+        this.db.run("insert into players (name) values (?)", [name]);
+    })();
+  }
+
+  /**
+   * Checks a name on the website, which only shows the drink menu, on any
+   * number of phones.
+   */
+  login(name: string) {
+    return { name: this.guest(name).name };
+  }
+
+  /** Signs a guest in to the game, on one phone, until the host frees them. */
+  join(name: string): Session {
+    const guest = this.guest(name);
+    const token = newToken();
+    const { changes } = this.db.run(
+      "update players set token = ? where id = ? and token is null",
+      [token, guest.id],
+    );
+    if (!changes)
+      throw new Refusal(409, "That name is on another phone. Ask the host");
+    return { token, name: guest.name };
+  }
+
+  /** Signs a guest's phone out of the game, so they can sign in on another. */
+  free(name: string) {
+    this.db.run("update players set token = null where id = ?", [
+      this.guest(name).id,
+    ]);
+  }
+
+  /** Keeps a player's selfie, a JPEG, in place of any before it. */
+  setPhoto(token: string, jpeg: Uint8Array) {
+    const { player } = this.find(token);
+    if (jpeg.length > MAX_PHOTO)
+      throw new Refusal(413, "That photo is too big");
+    if (jpeg[0] !== 0xff || jpeg[1] !== 0xd8 || jpeg[2] !== 0xff)
+      throw new Refusal(415, "Send a JPEG");
+    const id = newToken();
+    this.db.transaction(() => {
+      this.db.run("insert into photos (id, jpeg) values (?, ?)", [id, jpeg]);
+      this.db.run("update players set photo = ? where id = ?", [id, player.id]);
+      this.db.run("delete from photos where id = ?", [player.photo]);
+    })();
+    return id;
+  }
+
+  /** A selfie, by its id. */
+  photo(id: string) {
+    const row = this.db
+      .query<{ jpeg: Uint8Array<ArrayBuffer> }, [string]>(
+        "select jpeg from photos where id = ?",
+      )
+      .get(id);
+    if (!row) throw new Refusal(404, "No such photo");
+    return row.jpeg;
+  }
+
+  /**
+   * Starts a game with the guests signed in to it: shuffles them into one
+   * ring, and deals each a task from `tasks`, shuffled.
+   */
+  start(tasks: string[]) {
+    const { guests, phase } = this.load();
+    if (phase !== "lobby")
+      throw new Refusal(409, "A game is on. Reset it first");
+    const players = guests.filter((guest) => guest.token);
+    if (players.length < 2)
+      throw new Refusal(409, "At least 2 guests must sign in first");
+    const deck = shuffle(tidy(tasks));
+    if (!deck.length) throw new Refusal(400, "Add at least 1 task");
+    if (deck.length > MAX_TASKS)
+      throw new Refusal(400, `${MAX_TASKS} tasks at most`);
+    const long = deck.find((task) => task.length > MAX_TASK);
+    if (long)
+      throw new Refusal(400, `Keep tasks to ${MAX_TASK} letters: ${long}`);
+
+    const seats = shuffle(players.map((_, i) => i));
+    const seat = this.db.query(
+      "update players set seat = ?, task = ? where id = ?",
+    );
+    this.db.transaction(() => {
+      for (const [i, player] of players.entries())
+        seat.run(seats[i], deck[i % deck.length], player.id);
+    })();
+  }
+
+  /** Ends the game. Guests keep their sign-ins and selfies. */
+  reset() {
+    this.db.transaction(() => {
+      this.db.run("delete from kills");
+      this.db.run("update players set seat = null, task = null, claim = null");
+    })();
+  }
+
+  /** The hunter says they got their target, who's asked to answer. */
+  claim(token: string) {
+    const { player, alive } = this.inPlay(token);
+    this.db.run("update players set claim = ? where id = ?", [
+      targetOf(alive, player).id,
+      player.id,
+    ]);
+  }
+
+  /**
+   * The target answers their hunter: yes, they're out, and the hunter takes
+   * over their target and task; no, nothing changes.
+   */
+  answer(token: string, yes: boolean) {
+    const { player, alive } = this.inPlay(token);
+    const hunter = hunterOf(alive, player);
+    if (hunter.claim !== player.id)
+      throw new Refusal(409, "No one says they got you");
+    this.db.transaction(() => {
+      if (!yes) {
+        this.db.run("update players set claim = null where id = ?", [
+          hunter.id,
+        ]);
+        return;
+      }
+      this.db.run(
+        "insert into kills (hunter, target, task, at) values (?, ?, ?, ?)",
+        [hunter.id, player.id, hunter.task, Date.now()],
+      );
+      this.db.run("update players set task = ?, claim = null where id = ?", [
+        player.task,
+        hunter.id,
+      ]);
+      // The target's own claim is moot.
+      this.db.run("update players set claim = null where id = ?", [player.id]);
+    })();
+  }
+
+  /**
+   * Brings back the last one out, and gives their hunter back the task they
+   * had. `killId` is the kill the host saw last, so a kill since then is
+   * never undone by mistake.
+   */
+  undo(killId: number) {
+    const last = this.load().kills.at(-1);
+    if (!last) throw new Refusal(409, "No kills to undo");
+    if (last.id !== killId)
+      throw new Refusal(409, "Someone else got someone since. Look again");
+    this.db.transaction(() => {
+      this.db.run("delete from kills where id = ?", [last.id]);
+      // The hunter hunts the one brought back again, so a claim on the
+      // target after is void.
+      this.db.run("update players set task = ?, claim = null where id = ?", [
+        last.task,
+        last.hunter,
+      ]);
+    })();
+  }
+
+  board(): Board {
+    const { guests, players, kills, alive, gotBy, phase, name } = this.load();
+    const shown =
+      phase === "lobby" ? guests.filter((guest) => guest.token) : players;
+    return {
+      phase,
+      left: alive.length,
+      winner: phase === "over" ? alive[0].name : null,
+      players: shown
+        .map((player) => ({
+          ...face(player),
+          kills: kills.filter((kill) => kill.hunter === player.id).length,
+          out: gotBy.has(player.id),
+        }))
+        .sort(
+          (a, b) =>
+            b.kills - a.kills ||
+            Number(a.out) - Number(b.out) ||
+            a.name.localeCompare(b.name),
+        ),
+      kills: kills
+        .slice(-RECENT_KILLS)
+        .reverse()
+        .map((kill) => ({
+          hunter: name(kill.hunter),
+          target: name(kill.target),
+          at: kill.at,
+        })),
+    };
+  }
+
+  me(token: string): Me {
+    const { player, alive, gotBy, phase, name } = this.find(token);
+    const me = face(player);
+    if (player.seat === null)
+      return { ...me, state: phase === "lobby" ? "lobby" : "late" };
+    const hunter = gotBy.get(player.id);
+    if (hunter !== undefined)
+      return { ...me, state: "out", gotBy: name(hunter) };
+    if (phase === "over") return { ...me, state: "won" };
+    const target = targetOf(alive, player);
+    const huntedBy = hunterOf(alive, player);
+    return {
+      ...me,
+      state: "hunting",
+      target: face(target),
+      task: player.task ?? "",
+      claimed: player.claim === target.id,
+      asked: huntedBy.claim === player.id ? huntedBy.name : null,
+    };
+  }
+
+  host(): Host {
+    const { guests, kills, gotBy, phase, name } = this.load();
+    const last = kills.at(-1);
+    return {
+      phase,
+      players: guests.map((guest) => ({
+        ...face(guest),
+        phone: guest.token !== null,
+        playing: guest.seat !== null,
+        gotBy: gotBy.has(guest.id) ? name(gotBy.get(guest.id) ?? 0) : null,
+      })),
+      last: last
+        ? { id: last.id, hunter: name(last.hunter), target: name(last.target) }
+        : null,
+    };
+  }
+}
+
+/** Whom a player still in hunts: the next player still in around the ring. */
+const targetOf = (alive: Player[], player: Player) =>
+  alive[(alive.findIndex((p) => p.id === player.id) + 1) % alive.length];
+
+/** Who hunts a player still in: the player still in before them. */
+const hunterOf = (alive: Player[], player: Player) =>
+  alive[
+    (alive.findIndex((p) => p.id === player.id) - 1 + alive.length) %
+      alive.length
+  ];

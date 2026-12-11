@@ -94,6 +94,45 @@ export default defineConfig({
           mkdirSync(resolve(outDir, route), { recursive: true });
           writeFileSync(resolve(outDir, route, "index.html"), page);
         }
+        // The party game is unlisted too, on its cream paper. The website's
+        // two pages get a 200; the rest are on the home Wi-Fi, where the
+        // game's server sends its routes to 27/index.html
+        // (assassin-api/server.ts).
+        const party = readFileSync(index, "utf8")
+          .replace(
+            "<head>",
+            '<head>\n    <meta name="robots" content="noindex, nofollow" />',
+          )
+          .replace(/<title>.*<\/title>/, "<title>27</title>")
+          .replace(
+            /<meta name="theme-color" content="[^"]*" \/>/,
+            '<meta name="theme-color" content="#f6efe2" />',
+          );
+        const write = (route: string, html: string) => {
+          mkdirSync(resolve(outDir, route), { recursive: true });
+          writeFileSync(resolve(outDir, route, "index.html"), html);
+        };
+        write("27", party);
+        write("27/drinks", party);
+        // The host page saves to the home screen as its own app, "27 Host",
+        // which opens on it (public/27/host/manifest.json).
+        write(
+          "27/host",
+          party
+            .replace("<title>27</title>", "<title>27 Host</title>")
+            .replace(
+              /<link rel="apple-touch-icon" href="[^"]*" \/>/,
+              `<link rel="apple-touch-icon" href="/images/party27-host-v1-180.png" />
+    <meta name="apple-mobile-web-app-title" content="27 Host" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />`,
+            )
+            .replace(
+              /<link rel="manifest" href="[^"]*" \/>/,
+              '<link rel="manifest" href="/27/host/manifest.json" />',
+            ),
+        );
       },
     },
   ],
@@ -101,7 +140,9 @@ export default defineConfig({
     outDir: "build",
   },
   // Dev: /stached-api goes to a local Stached API (on 3999, or
-  // STACHED_API_PORT), and Tailscale Serve may front the dev server on a
+  // STACHED_API_PORT); /assassin-api and /api to a local party game's
+  // website and game ports (3926 and 2726, or ASSASSIN_API_PORT and
+  // ASSASSIN_GAME_PORT); and Tailscale Serve may front the dev server on a
   // *.ts.net host (see `make phone`).
   server: {
     allowedHosts: [".ts.net"],
@@ -110,6 +151,11 @@ export default defineConfig({
         target: `http://localhost:${process.env.STACHED_API_PORT ?? 3999}`,
         rewrite: (path) => path.replace(/^\/stached-api/, ""),
       },
+      "/assassin-api": {
+        target: `http://localhost:${process.env.ASSASSIN_API_PORT ?? 3926}`,
+        rewrite: (path) => path.replace(/^\/assassin-api/, ""),
+      },
+      "/api": `http://localhost:${process.env.ASSASSIN_GAME_PORT ?? 2726}`,
     },
   },
 });

@@ -35,7 +35,7 @@ React 19, TypeScript, Vite 6, TanStack Router, Tailwind CSS, NextUI, Three.js (t
 
 ## Deployment
 
-Static SPA on GitHub Pages, deployed by CI (`.github/workflows/ci.yml`). Every push to `main` lints, builds, and publishes `build/`, so merging a PR deploys the site with no manual step. Pull requests run the same lint and build without publishing. The Stached API deploys separately, with `make deploy-stached` (below).
+Static SPA on GitHub Pages, deployed by CI (`.github/workflows/ci.yml`). Every push to `main` lints, builds, and publishes `build/`, so merging a PR deploys the site with no manual step. Pull requests run the same lint and build without publishing. The Stached API deploys separately, with `make deploy-stached`, and so does the party game at `/27`, with `make deploy-27` (below).
 
 ## Stached (`/stached`)
 
@@ -51,6 +51,19 @@ Unlisted Connections-style game with a stache group and a leaderboard. **[`stach
 - Each puzzle sends one push notification to the home-screen apps that turned them on when home asked (in a browser tab, home asks you to add the app first), on the day it comes out: at 9:12am New York time, together with the others out that day, or right away if it's published after that (`confirm` sends it; a missed day's then says "Extra puzzle"). It counts for 24 hours from its own push. The VAPID private key lives only in the Studio's `api.env`.
 - `/stached/admin` shows usage totals, who has played in the home-screen app, turnout per puzzle and every finished game's share grid (by puzzle and by player) to the admin only (`ADMIN_NAME` and `ADMIN_PASSWORD` in the Studio's `api.env`), who stays off the scoreboards. It reads games (each one keeps whether it started in the home-screen app or the website, and on a device in dark or light mode), push subscriptions and when each push went out; don't add tracking of visits or activity. See Admin page in the README.
 - The look is a 1984 TV-station ident, light by default (ink on cream), with the original dark look kept. `THEME` in `src/pages/Stached.tsx` is the default, a Dark mode switch in settings lets each device pick its own, and the static home-screen colors must change with `THEME`. Both palettes are at the top of `src/stached/stached.module.css`; see The look in the README.
+
+## 27 (`/27`)
+
+Unlisted Assassin party game for Spencer's birthday, with tasks, photos, a drink menu, a TV board and a host page, all in one look, L'Appartement 1F. **[`assassin-api/README.md`](assassin-api/README.md) is the full guide.** The rules that matter most:
+
+- The UI is `src/pages/Assassin.tsx` and `src/assassin/`; the server is `assassin-api/` (dependency-free Bun + SQLite), running on the Studio as its own service account, `_party27`.
+- **The game runs only on the home Wi-Fi** (and the tailnet, for Spencer's host app), at the Studio's address on port 2727 over plain HTTP, which also serves the site's build. `spencerstrelsov.com/27` has only sign-in by name and the drink menu, through the `stached` tunnel at `https://api27.spencerstrelsov.com` (port 3927, loopback). Never route the tunnel, or anything else from the internet, to the game's port.
+- **This repo is public.** The game and the photos live only on the Studio (`/Users/_party27/.config/party27/`). The host password is `admin`, Spencer's pick, so the host routes must stay on the game's port only.
+- **Schema changes are new numbered files in `assassin-api/migrations/`.** Never edit a shipped migration.
+- **Deploy with `make deploy-27`** (no root; it backs up first, then builds the game's pages on the Studio). Deploy before merging a site change that needs a new endpoint. `assassin-api/ops/install.sh` set it up once, as root; the operator runs the account's commands as the account and never its code as themself.
+- The drink menu is `src/assassin/drinks.ts` (Spencer's list, in his words) and the starter tasks `src/assassin/tasks.ts`. Don't add tracking.
+- The host page is also Spencer's home-screen app, at `https://studio.<tailnet>.ts.net:8427/27/host` (Tailscale Serve to the game's port). See The host's home-screen app in the README.
+- Leave the live game's ports (3927, 2727, and Serve's 8427) alone; a `make phone` run uses 3926 and 2726.
 
 ## Testing on your phone (`make phone`)
 

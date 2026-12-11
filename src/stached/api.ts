@@ -171,27 +171,41 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(
-  path: string,
-  { token, body }: { token?: string; body?: unknown } = {},
-): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(`${API}${path}`, {
-      method: body === undefined ? "GET" : "POST",
-      headers: {
-        ...(token && { authorization: `Bearer ${token}` }),
-        ...(body !== undefined && { "content-type": "application/json" }),
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-  } catch {
-    throw new ApiError(0, "Lost the signal");
-  }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, data.error ?? "Something broke");
-  return data;
-}
+/**
+ * Calls the API at `base`: a GET, or a POST of `body` (as JSON, or a Blob as
+ * it is), with `token` as a bearer token. A failure throws an ApiError with
+ * the API's message. The party game at /27 (src/assassin/) calls its own API
+ * with it too.
+ */
+export const client =
+  (base: string) =>
+  async <T>(
+    path: string,
+    { token, body }: { token?: string; body?: unknown } = {},
+  ): Promise<T> => {
+    const blob = body instanceof Blob ? body : null;
+    let res: Response;
+    try {
+      res = await fetch(`${base}${path}`, {
+        method: body === undefined ? "GET" : "POST",
+        headers: {
+          ...(token && { authorization: `Bearer ${token}` }),
+          ...(body !== undefined && {
+            "content-type": blob?.type ?? "application/json",
+          }),
+        },
+        body: body === undefined ? undefined : (blob ?? JSON.stringify(body)),
+      });
+    } catch {
+      throw new ApiError(0, "Lost the signal");
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok)
+      throw new ApiError(res.status, data.error ?? "Something broke");
+    return data;
+  };
+
+const request = client(API);
 
 export const api = {
   login: (name: string, password: string) =>
