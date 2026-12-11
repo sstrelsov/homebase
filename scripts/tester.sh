@@ -38,14 +38,19 @@ main() {
   echo "tester: $branch at $(git -C "$tree" log --oneline -1)"
 
   # First deploy: its settings, push keys, database and puzzles. Made-up
-  # puzzles to start; stage more with `scripts/stached --tester`.
+  # puzzles to start; stage more with `scripts/stached --tester`. The database
+  # takes a password, so no other account on the Studio can use it (the live
+  # game's service account could otherwise run code as you through it).
+  local fresh="" password=""
   if [ ! -f "$data/api.env" ]; then
     echo "tester: setting up $data"
+    fresh=1
+    password=$(openssl rand -hex 16)
     mkdir -p "$data" && chmod 700 "$data"
-    initdb -D "$data/pg" -U postgres --auth=trust >/dev/null
+    initdb -D "$data/pg" -U postgres --auth=scram-sha-256 --pwfile=<(echo "$password") >/dev/null
     cp "$tree/stached-api/puzzles.example.json" "$data/puzzles.json"
     (umask 077 && cat >"$data/api.env") <<ENV
-DATABASE_URL=postgres://postgres@localhost:$pg_port/stached
+DATABASE_URL=postgres://postgres:$password@localhost:$pg_port/stached
 STACHE_PASSWORD=test
 ADMIN_NAME=admin
 ADMIN_PASSWORD=admin
@@ -63,7 +68,7 @@ ENV
   pg_ctl -D "$data/pg" status >/dev/null ||
     pg_ctl -D "$data/pg" -l "$data/postgres.log" -w \
       -o "-p $pg_port -k '' -c listen_addresses=localhost" start >/dev/null
-  createdb -h localhost -p "$pg_port" -U postgres stached 2>/dev/null || true
+  [ -z "$fresh" ] || PGPASSWORD=$password createdb -h localhost -p "$pg_port" -U postgres stached
 
   echo "tester: building the site"
   (cd "$tree" && bun install --frozen-lockfile &&

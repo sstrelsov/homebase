@@ -12,8 +12,9 @@ file="$DEST/stached-$(date +%F).sql.gz"
 partial="$file.partial"
 trap 'rm -f "$partial"' EXIT
 
+# The database belongs to the Stached service account, so it dumps it.
 ssh -o BatchMode=yes -o ConnectTimeout=20 personal-studio \
-  'set -o pipefail; /opt/homebrew/opt/postgresql@17/bin/pg_dump -d stached | gzip' >"$partial"
+  'set -o pipefail; cd / && sudo -u _stached /opt/homebrew/opt/postgresql@17/bin/pg_dump -d stached | gzip' >"$partial"
 
 # Keep it only if it's a whole dump: a dropped connection or a failed pg_dump
 # leaves yesterday's copy in place instead.

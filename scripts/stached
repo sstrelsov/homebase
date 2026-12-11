@@ -1,31 +1,95 @@
 #!/usr/bin/env bash
 # Stage and publish Stached puzzles, played on the tester first:
-# `scripts/stached help` (the CLI is stached-api/cli.ts). It runs where the
-# puzzles live, with the API's settings: on the Studio, right there; anywhere
-# else, on the Studio over SSH, sending a puzzle file to stage along.
+# `scripts/stached help` (the CLI is stached-api/cli.ts). The live game's
+# puzzles and settings live on the Studio and belong to its service account,
+# _stached, so the CLI runs there as that account: from your account on the
+# Studio with sudo (no password; scripts/service-account.sh allows it), and
+# from anywhere else over SSH, sending a puzzle file to stage along.
+#
+# Staging, and `preview`, also put the day on the tester (scripts/tester.sh),
+# which is yours and out of the service account's reach: the live CLI names
+# the day's puzzles (`tester-day`), and this checkout plays them there as you.
+# You never run the service account's code as yourself.
+#
 # STACHED_ENV points it at another settings file instead, such as a `make
-# phone` run's .phone/api.env, and --tester at the tester's
-# (scripts/tester.sh), to drive it instead of the live game.
+# phone` run's .phone/api.env, and --tester at the tester's, to drive it
+# instead of the live game.
 set -euo pipefail
 tester=""
 if [ "${1:-}" = --tester ]; then tester=1 && shift; fi
-env_file="${STACHED_ENV:-$HOME/.config/stached${tester:+-tester}/api.env}"
-if [ -f "$env_file" ]; then
-  # --env-file doesn't override the shell, so the file's names are cleared first.
-  unset $(sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$env_file")
-  exec bun --env-file="$env_file" "$(dirname "$0")/../stached-api/cli.ts" "$@"
-fi
+account=_stached
+tester_env="$HOME/.config/stached-tester/api.env"
+cli="$(dirname "$0")/../stached-api/cli.ts"
+
+# This checkout's CLI, as you, with a settings file.
+mine() { # <settings file> <command…>
+  (
+    # --env-file doesn't override the shell, so the file's names are cleared first.
+    unset $(sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$1")
+    exec bun --env-file="$1" "$cli" "${@:2}"
+  )
+}
+
+# The live game's CLI: its account's checkout and settings, as it, from / since
+# it can't enter your home.
+live() {
+  (cd / && exec sudo -u "$account" -H /opt/homebrew/bin/bun \
+    --env-file="/Users/$account/.config/stached/api.env" \
+    "/Users/$account/dev/homebase/stached-api/cli.ts" "$@")
+}
+
 if [ -n "${STACHED_ENV:-}" ]; then
-  echo "stached: no $STACHED_ENV" >&2
+  [ -f "$STACHED_ENV" ] || { echo "stached: no $STACHED_ENV" >&2; exit 1; }
+  game() { mine "$STACHED_ENV" "$@"; }
+elif [ -n "$tester" ] && [ -f "$tester_env" ]; then
+  game() { mine "$tester_env" "$@"; }
+elif [ -z "$tester" ] && sudo -n -u "$account" true 2>/dev/null; then
+  game() { live "$@"; }
+elif [ -n "${STACHED_ON_STUDIO:-}" ]; then
+  # Called over SSH, so this is the Studio: never SSH again.
+  if [ -n "$tester" ]; then
+    echo "stached: no tester here: \`make tester\` sets one up." >&2
+  else
+    echo "stached: can't run as $account here: see scripts/service-account.sh" >&2
+  fi
   exit 1
+else
+  # Anywhere else, on the Studio over SSH. The tester's puzzles go through the
+  # tester's checkout, with the code it runs.
+  there="~/dev/homebase/scripts/stached"
+  [ -z "$tester" ] || there="~/dev/homebase-tester/scripts/stached --tester"
+  remote() {
+    ssh -o BatchMode=yes personal-studio "STACHED_ON_STUDIO=1 $there $(printf '%q ' "$@")"
+  }
+  if [ "${1:-}" = stage ] && [ -f "${2:-}" ]; then
+    remote stage - <"$2"
+  else
+    remote "$@"
+  fi
+  exit
 fi
 
-# The tester's puzzles go through the tester's checkout, with the code it runs.
-cli="~/dev/homebase/scripts/stached"
-[ -z "$tester" ] || cli="STACHED_ENV=~/.config/stached-tester/api.env ~/dev/homebase-tester/scripts/stached"
-remote() { ssh -o BatchMode=yes personal-studio "$cli $(printf '%q ' "$@")"; }
-if [ "${1:-}" = stage ] && [ -f "${2:-}" ]; then
-  remote stage - <"$2"
-else
-  remote "$@"
-fi
+# Makes a staged day (the first, or that date's) today's on the tester.
+to_tester() { # [date]
+  if [ ! -f "$tester_env" ]; then
+    printf '\nNo tester here to play it on: `make tester` sets one up.\n'
+    return
+  fi
+  local day played
+  day=$(game tester-day "$@")
+  if played=$(mine "$tester_env" play <<<"$day" 2>&1); then
+    printf '\n%s\n' "$played"
+  else
+    printf '\nCouldn'\''t put it on the tester (is it up? `make tester`):\n%s\n' "$played"
+  fi
+}
+
+case "${1:-}" in
+  stage)
+    # The puzzle file goes on stdin: the service account can't read yours.
+    if [ -f "${2:-}" ]; then game stage - <"$2"; else game "$@"; fi
+    [ -n "$tester" ] || to_tester
+    ;;
+  preview) to_tester "${@:2}" ;;
+  *) game "$@" ;;
+esac
