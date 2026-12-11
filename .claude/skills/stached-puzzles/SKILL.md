@@ -24,7 +24,7 @@ after it; putting it back puts them back).
 
 ## Where the data lives
 
-- **The real puzzles live only on the Studio**, in `~/.config/stached/`:
+- **The real puzzles live only on the Studio**, in the service account's `/Users/_stached/.config/stached/`:
   `puzzles.json` (published), `staged.json` (staged), and `api.env` (the
   password, the VAPID push keys, and the API's other settings). All mode 600.
 - **This repo is public.** Real puzzles, the password and the keys never go in
@@ -35,9 +35,11 @@ after it; putting it back puts them back).
 
 ## Running the CLI
 
-`scripts/stached <command>` from this repo. On the Studio it runs right there;
-anywhere else it runs on the Studio over SSH (`personal-studio`) and sends a
-puzzle file along. With no command it prints its help.
+`scripts/stached <command>` from this repo. It runs on the Studio as the live
+game's service account, `_stached`: from `sstrelsov-personal` there with
+`sudo -u _stached` (no password), and from anywhere else, `sstrelsov-nxb` on
+the Studio included, over SSH (`personal-studio`), sending a puzzle file
+along. With no command it prints its help.
 
 | Command | What it does |
 |---|---|
