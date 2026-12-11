@@ -484,7 +484,7 @@ async function testerDay(date: string | undefined) {
         ? `Nothing staged for ${date}.`
         : "Nothing staged. Stage a puzzle first: stached stage <file>",
     );
-  // A preview publishes nothing, so no games are at stake.
+  // This publishes nothing, so no games are at stake.
   const merged = publish(published, staged, new Map(), {
     deleteGames: true,
     pushed,

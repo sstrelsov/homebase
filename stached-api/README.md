@@ -247,20 +247,20 @@ alter table plays add column shuffles int not null default 0;
 |---|---|---|
 | Studio, `/Users/_stached/backups/stached/stached-YYYY-MM-DD.sql.gz` | nightly at 4am | 14 days |
 | Studio, `/Users/_stached/backups/stached/predeploy-YYYY-MM-DD-HHMM.sql.gz` | every `make deploy-stached` | until you delete it |
-| Studio, `/Users/_stached/backups/stached/premove-2026-12-11-HHMM.sql.gz` | the move to the service account | until you delete it |
+| Studio, `/Users/_stached/backups/stached/premove-YYYY-MM-DD-HHMM.sql.gz` | the move to the service account | until you delete it |
 | This Mac, `~/Backups/stached/stached-YYYY-MM-DD.sql.gz` | daily at 10am, or on wake | 30 days |
 
 The MacBook copy is the one that survives a dead Studio disk. `make stached-backup` pulls one on demand, and `make stached-backup-install` sets up the daily pull: a LaunchAgent that runs the main checkout's copy of the script (so update that checkout first, and a worktree can be deleted safely) and logs to `~/Backups/stached/pull.log`. Every pull is checked for a complete dump before it replaces anything. The dumps include the puzzle answers, so the backup folders are owner-only.
 
-To restore on the Studio, stop the API so nobody plays mid-restore, then start it again. The database belongs to the service account, so its commands run as it:
+To restore on the Studio, stop the API so nobody plays mid-restore, then start it again. The database belongs to the service account, so its commands run as it, through the socket in its data folder:
 
 ```bash
 ssh -t personal-studio
 sudo launchctl bootout system/me.strelsov.stached.api
 cd /
-sudo -u _stached /opt/homebrew/opt/postgresql@17/bin/dropdb stached
-sudo -u _stached /opt/homebrew/opt/postgresql@17/bin/createdb -O stached stached
-sudo -u _stached sh -c 'gunzip -c /Users/_stached/backups/stached/stached-2026-09-30.sql.gz | /opt/homebrew/opt/postgresql@17/bin/psql -d stached'
+sudo -u _stached sh -c 'export PATH=/opt/homebrew/opt/postgresql@17/bin:$PATH PGHOST=/Users/_stached/.config/stached/pg
+  dropdb stached && createdb -O stached stached &&
+  gunzip -c /Users/_stached/backups/stached/stached-2026-09-30.sql.gz | psql -d stached'
 sudo launchctl bootstrap system /Library/LaunchDaemons/me.strelsov.stached.api.plist
 ```
 
@@ -283,10 +283,10 @@ Everything the live game runs and stores belongs to `_stached`, a hidden service
 - **You work as `sstrelsov-personal`** (`ssh personal-studio`), the account's operator. It's in the `_stached` group, so it can read the logs and the checkout, and it runs anything as the account with `sudo -u _stached …`, without a password. `make deploy-stached`, `scripts/stached` and the backup pulls do that for you. Never run the account's code as yourself: your own checkout, `~/dev/homebase`, runs the puzzle CLI and the tester's side of it.
 - **Services:** LaunchDaemons `me.strelsov.stached.{postgres,api,tunnel,backup}` run as `_stached` and start at boot with nobody logged in. Install them, or re-install after changing `ops/install-daemons.sh`, with `ssh -t personal-studio 'sudo ~/dev/homebase/stached-api/ops/install-daemons.sh _stached'`. FileVault is on, so after a reboot nothing starts until the disk is unlocked.
 - **Files in `.config/stached/`:** `api.env` (the password, a generated session secret, the push keys, and settings), `puzzles.json`, `staged.json` (puzzles staged with the CLI) and its backups of `puzzles.json`, and `tunnel-token`, all mode 600, so only the account reads them.
-- **Postgres** is Homebrew's `postgresql@17`, run by the account on its own data. It takes no TCP. It listens on a socket in `/tmp`, which its tools use by default, and on one in its data folder, which only the account can enter, for the API (`DATABASE_URL=postgres://stached@localhost/stached?path=/Users/_stached/.config/stached/pg/.s.PGSQL.5432`). Both let in only `_stached`, as itself (the superuser) or as `stached`, the API's role, with no password: `ops/install-daemons.sh` writes `pg_hba.conf` and `pg_ident.conf`. So run its tools as the account: `sudo -u _stached psql -d stached`.
+- **Postgres** is Homebrew's `postgresql@17`, run by the account on its own data. It takes no TCP, and no socket in `/tmp`, where any account could take its place or keep it from starting. It listens only on a socket in its data folder, which only the account can enter (`DATABASE_URL=postgres://stached@localhost/stached?path=/Users/_stached/.config/stached/pg/.s.PGSQL.5432`), and lets in only `_stached`, as itself (the superuser) or as `stached`, the API's role, with no password: `ops/install-daemons.sh` writes `pg_hba.conf` and `pg_ident.conf`. So run its tools as the account, naming that folder: `sudo -u _stached psql -h /Users/_stached/.config/stached/pg -d stached`.
 - **Logs** are the account's to write and the group's to read, in a folder of root's: launchd may open them as root, so the account mustn't be able to swap one for a link to a system file.
 - **Health:** `curl -s http://127.0.0.1:3999/health` on the Studio, or `https://api.spencerstrelsov.com/health` from anywhere.
-- **The move:** until 2026-12-11 it all ran as `sstrelsov-personal`. `stached-api/ops/move-to-service-account.sh` moved it, and left the old database, stopped, in `/opt/homebrew/var/postgresql@17-before-_stached`. Delete that once you're happy.
+- **The move:** before, it all ran as `sstrelsov-personal`. `stached-api/ops/move-to-service-account.sh` moved it, and left the old database, stopped, in `/opt/homebrew/var/postgresql@17-before-_stached`. Delete that once you're happy.
 
 ## Cloudflare
 

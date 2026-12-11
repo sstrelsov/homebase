@@ -43,7 +43,9 @@ if [ -n "${STACHED_ENV:-}" ]; then
   game() { mine "$STACHED_ENV" "$@"; }
 elif [ -n "$tester" ] && [ -f "$tester_env" ]; then
   game() { mine "$tester_env" "$@"; }
-elif [ -z "$tester" ] && sudo -n -u "$account" true 2>/dev/null; then
+elif [ -z "$tester" ] && sudo -nk -u "$account" true 2>/dev/null; then
+  # Only the operator's sudoers rule passes: -k ignores an admin's cached
+  # password, so every other account goes over SSH, to the operator's tester.
   game() { live "$@"; }
 elif [ -n "${STACHED_ON_STUDIO:-}" ]; then
   # Called over SSH, so this is the Studio: never SSH again.

@@ -68,10 +68,11 @@ KEEP='  <key>RunAtLoad</key><true/>
 for name in api tunnel backup postgres; do stop_daemon "me.strelsov.stached.$name"; done
 
 # Postgres takes no TCP, where any account on the Mac could reach it, or take
-# its port while it's down and ask the API for its password. It listens on two
-# Unix sockets, and lets in only the account, as itself (the superuser) or as
-# stached, the API's role: through /tmp, for its tools' defaults, and through
-# its data folder, which nobody else can enter, for the API.
+# its port while it's down and ask the API for its password. A socket in /tmp
+# could be taken the same way, and a lock file there keeps Postgres from
+# starting at all. So it listens only on a socket in its data folder, which
+# nobody else can enter, and its tools name that folder (-h $DATA). It lets in
+# only the account, as itself (the superuser) or as stached, the API's role.
 sudo -u "$U" tee "$DATA/pg_hba.conf" >/dev/null <<HBA
 # Written by stached-api/ops/install-daemons.sh.
 local all all peer map=$U
@@ -85,7 +86,7 @@ plist me.strelsov.stached.postgres \
 "    <string>$PG/postgres</string>
     <string>-D</string><string>$DATA</string>
     <string>-c</string><string>listen_addresses=</string>
-    <string>-c</string><string>unix_socket_directories=/tmp,$DATA</string>" "$KEEP"
+    <string>-c</string><string>unix_socket_directories=$DATA</string>" "$KEEP"
 
 plist me.strelsov.stached.api \
 "    <string>/opt/homebrew/bin/bun</string>
@@ -103,7 +104,7 @@ plist me.strelsov.stached.tunnel \
 sudo -u "$U" install -d -m 700 "$H/backups/stached"
 plist me.strelsov.stached.backup \
 "    <string>/bin/bash</string><string>-c</string>
-    <string>umask 077; set -o pipefail; pg_dump -d stached | gzip &gt; $H/backups/stached/stached-\$(date +%F).sql.gz &amp;&amp; find $H/backups/stached -name 'stached-*.sql.gz' -mtime +14 -delete</string>" \
+    <string>umask 077; set -o pipefail; pg_dump -h $DATA -d stached | gzip &gt; $H/backups/stached/stached-\$(date +%F).sql.gz &amp;&amp; find $H/backups/stached -name 'stached-*.sql.gz' -mtime +14 -delete</string>" \
 '  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>4</integer><key>Minute</key><integer>0</integer></dict>'
 
 for name in postgres api tunnel backup; do

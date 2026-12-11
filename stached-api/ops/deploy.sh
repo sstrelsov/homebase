@@ -32,11 +32,15 @@ update() { # <checkout> <branch>
 deploy() { # <branch>
   set -euo pipefail
   export PATH=/opt/homebrew/opt/postgresql@17/bin:/opt/homebrew/bin:/usr/bin:/bin
-  (umask 077 && pg_dump -d stached | gzip >"$HOME/backups/stached/predeploy-$(date +%F-%H%M).sql.gz")
+  (umask 077 && pg_dump -h "$HOME/.config/stached/pg" -d stached |
+    gzip >"$HOME/backups/stached/predeploy-$(date +%F-%H%M).sql.gz")
   update "$HOME/dev/homebase" "$1"
   git -C "$HOME/dev/homebase" log --oneline -1
-  local pid
-  pid=$(launchctl print system/me.strelsov.stached.api 2>/dev/null | awk '/^\tpid = / {print $3}' || true)
+  # No pid means it isn't running, and launchd starts it on the new code.
+  local job pid
+  job=$(launchctl print system/me.strelsov.stached.api) ||
+    { echo "deploy: launchd has no me.strelsov.stached.api to restart" >&2; return 1; }
+  pid=$(awk '/^\tpid = / {print $3}' <<<"$job")
   [ -n "$pid" ] || return 0
   kill "$pid"
   while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done

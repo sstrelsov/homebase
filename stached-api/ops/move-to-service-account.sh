@@ -39,7 +39,10 @@ set -euo pipefail
 . "$(dirname "$0")/launchd.sh"
 
 ACCOUNT=_stached
-OPERATOR=${SUDO_USER:?run it with sudo from sstrelsov-personal}
+# The game moves out of this account's home, and step 5 deletes what's left
+# there, so it's always this account's, never whoever ran sudo.
+OPERATOR=sstrelsov-personal
+[ "${SUDO_USER:-}" = "$OPERATOR" ] || { echo "move: run it with sudo from $OPERATOR" >&2; exit 1; }
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 OLD_HOME=$(dscl . -read "/Users/$OPERATOR" NFSHomeDirectory | awk '{print $2}')
 OLD_CONFIG=$OLD_HOME/.config/stached
@@ -69,7 +72,8 @@ healthy() { curl -sf --retry 40 --retry-delay 1 --retry-all-errors "$1" >/dev/nu
 api_user() { /usr/libexec/PlistBuddy -c 'Print :UserName' "$DAEMONS/me.strelsov.stached.api.plist" 2>/dev/null || true; }
 
 # Every table's rows and a hash of its contents, one line each, in UTC and the
-# C collation so both servers write them alike. Run with as_old or as_new.
+# C collation so both servers write them alike. Takes the command to run psql
+# with: as_old for the old server, on /tmp; as_new, with its socket, for the new.
 counts() {
   "$@" "$PG/psql" -d stached -XAtq -v ON_ERROR_STOP=1 <<'SQL'
 set timezone to 'UTC';
@@ -128,7 +132,7 @@ move() {
     die "the dump is incomplete"
   stop_daemon me.strelsov.stached.postgres
   local tries=0
-  while [ -e "$OLD_DATA/postmaster.pid" ] || [ -e /tmp/.s.PGSQL.5432.lock ]; do
+  while [ -e "$OLD_DATA/postmaster.pid" ]; do
     [ $((tries += 1)) -le 150 ] || die "the old Postgres didn't stop"
     sleep 0.2
   done
@@ -137,14 +141,16 @@ move() {
   as_new rm -rf "$DATA"
   as_new "$PG/initdb" -D "$DATA" --locale=en_US.UTF-8 -E UTF8 \
     --auth-local=peer --auth-host=scram-sha-256 >/dev/null
-  as_new "$PG/pg_ctl" -D "$DATA" -l "$CONFIG/move-postgres.log" -o "-c listen_addresses=''" -w start >/dev/null
+  # On its private socket only, as the daemon runs it (install-daemons.sh).
+  as_new "$PG/pg_ctl" -D "$DATA" -l "$CONFIG/move-postgres.log" \
+    -o "-c listen_addresses='' -k '$DATA'" -w start >/dev/null
   # The API's role, which owns its tables. It signs in through the private
   # socket, as the account, so it needs no password (install-daemons.sh).
-  as_new "$PG/createuser" stached
-  as_new "$PG/createdb" -O stached stached
-  as_new gzip -dc "$dump" | as_new "$PG/psql" -d stached -Xq -v ON_ERROR_STOP=1 >/dev/null
+  as_new "$PG/createuser" -h "$DATA" stached
+  as_new "$PG/createdb" -h "$DATA" -O stached stached
+  as_new gzip -dc "$dump" | as_new "$PG/psql" -h "$DATA" -d stached -Xq -v ON_ERROR_STOP=1 >/dev/null
   local after
-  after=$(counts as_new)
+  after=$(counts as_new env PGHOST="$DATA")
   as_new "$PG/pg_ctl" -D "$DATA" -w stop -m fast >/dev/null
   echo "  table|rows, the same before and after"
   cut -d'|' -f1,2 <<<"$before" | sed 's/^/  /'

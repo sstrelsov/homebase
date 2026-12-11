@@ -89,7 +89,7 @@ else
   echo "phone: copying the live database and puzzles from the Studio"
   # Both belong to the Stached service account there, so it reads them.
   ssh -o BatchMode=yes personal-studio \
-    'set -o pipefail; cd / && sudo -u _stached /opt/homebrew/opt/postgresql@17/bin/pg_dump -d stached --exclude-table-data=push_subscriptions | gzip' >"$DATA/live.sql.gz"
+    'set -o pipefail; cd / && sudo -u _stached /opt/homebrew/opt/postgresql@17/bin/pg_dump -h /Users/_stached/.config/stached/pg -d stached --exclude-table-data=push_subscriptions | gzip' >"$DATA/live.sql.gz"
   ssh -o BatchMode=yes personal-studio \
     'cd / && sudo -u _stached cat /Users/_stached/.config/stached/puzzles.json' >"$DATA/puzzles.json"
   psql -q -h "$SOCKET" -p "$PG_PORT" -U postgres -c "create role stached login"
