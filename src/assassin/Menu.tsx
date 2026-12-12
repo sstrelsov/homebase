@@ -1,10 +1,8 @@
 import { Link } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
-import { api, ON_WEBSITE, websiteName } from "./api";
+import { ON_WEBSITE } from "./api";
 import css from "./assassin.module.css";
 import { MENU, MENU_SUBTITLE, MENU_TITLE } from "./drinks";
 import Paper from "./Paper";
-import SignIn from "./SignIn";
 
 /** Where the game is, for a guest on the website. */
 const WifiNote = () => (
@@ -13,9 +11,29 @@ const WifiNote = () => (
   </p>
 );
 
-/** The drink menu (drinks.ts). */
-const Menu = ({ foot, wifi }: { foot?: ReactNode; wifi?: boolean }) => (
-  <Paper foot={foot}>
+/** A game page opened on the website, which can't reach the game. */
+export const AtHomeOnly = () => (
+  <Paper>
+    <h1 className={css.num}>27</h1>
+    <WifiNote />
+  </Paper>
+);
+
+/**
+ * The drink menu (drinks.ts), for anyone: /27 and /27/drinks on the
+ * website, with where the game is, and /27/drinks in the game, with a way
+ * back.
+ */
+const Menu = () => (
+  <Paper
+    foot={
+      !ON_WEBSITE && (
+        <Link to="/27" className={css.link}>
+          Back
+        </Link>
+      )
+    }
+  >
     <h1 className={css.carte}>{MENU_TITLE}</h1>
     <p className={css.subtitle}>{MENU_SUBTITLE}</p>
     {MENU.map((group) => (
@@ -28,48 +46,8 @@ const Menu = ({ foot, wifi }: { foot?: ReactNode; wifi?: boolean }) => (
         ))}
       </section>
     ))}
-    {wifi && <WifiNote />}
+    {ON_WEBSITE && <WifiNote />}
   </Paper>
 );
 
-/** The website's one page: sign-in by name, then the drink menu. */
-export const WebsiteGuest = () => {
-  const [name, setName] = useState(websiteName.load);
-  if (name) return <Menu wifi />;
-  return (
-    <SignIn
-      submit={async (typed) => {
-        const guest = await api.login(typed);
-        websiteName.save(guest.name);
-        setName(guest.name);
-      }}
-    />
-  );
-};
-
-/** A game page opened on the website, which can't reach the game. */
-export const AtHomeOnly = () => (
-  <Paper>
-    <h1 className={css.num}>27</h1>
-    <WifiNote />
-  </Paper>
-);
-
-/**
- * /27/drinks: on the website, after sign-in. In the game, for anyone, with
- * a way back.
- */
-const Drinks = () =>
-  ON_WEBSITE ? (
-    <WebsiteGuest />
-  ) : (
-    <Menu
-      foot={
-        <Link to="/27" className={css.link}>
-          Back
-        </Link>
-      }
-    />
-  );
-
-export default Drinks;
+export default Menu;

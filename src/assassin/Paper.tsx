@@ -61,7 +61,7 @@ const Paper = ({ children, foot, className = "" }: PaperProps) => {
   );
 };
 
-/** A guest's photo in an oval frame, or a silhouette until they take one. */
+/** A guest's photo in a round frame, or a silhouette until they take one. */
 export const Portrait = ({
   face,
   out = false,

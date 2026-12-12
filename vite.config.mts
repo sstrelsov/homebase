@@ -139,8 +139,7 @@ export default defineConfig({
     outDir: "build",
   },
   // Dev: /stached-api goes to a local Stached API (on 3999, or
-  // STACHED_API_PORT); /assassin-api and /api to a local party game's
-  // website and game ports (3926 and 2726, or ASSASSIN_API_PORT and
+  // STACHED_API_PORT); /api to a local party game (on 2726, or
   // ASSASSIN_GAME_PORT); and Tailscale Serve may front the dev server on a
   // *.ts.net host (see `make phone`).
   server: {
@@ -149,10 +148,6 @@ export default defineConfig({
       "/stached-api": {
         target: `http://localhost:${process.env.STACHED_API_PORT ?? 3999}`,
         rewrite: (path) => path.replace(/^\/stached-api/, ""),
-      },
-      "/assassin-api": {
-        target: `http://localhost:${process.env.ASSASSIN_API_PORT ?? 3926}`,
-        rewrite: (path) => path.replace(/^\/assassin-api/, ""),
       },
       "/api": `http://localhost:${process.env.ASSASSIN_GAME_PORT ?? 2726}`,
     },

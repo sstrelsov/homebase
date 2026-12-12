@@ -1,21 +1,14 @@
 // Client for the party game's API (assassin-api/ at the repo root, on the
-// Studio), and what this phone keeps. The game's pages run on two sides
-// (assassin-api/server.ts):
+// Studio), and what this phone keeps. The game's pages run on two sides:
 //
-// - On spencerstrelsov.com, the website: sign-in by name for the drink menu,
-//   through Cloudflare's tunnel (VITE_ASSASSIN_API, or Vite's proxy in dev).
+// - On spencerstrelsov.com, the website: the drink menu, which calls
+//   nothing.
 // - On the Studio's address on the home Wi-Fi, or its tailnet address, the
-//   game: its API is on the same origin, under /api. A dev server is the
-//   game too.
+//   game: its API is on the same origin, under /api (assassin-api/server.ts).
+//   A dev server is the game too.
 import type { Board, Face, Host, Me, Session } from "../../assassin-api/views";
 import { client } from "../stached/api";
 
-const website = client(
-  import.meta.env.VITE_ASSASSIN_API ??
-    (import.meta.env.DEV
-      ? "/assassin-api"
-      : "https://api27.spencerstrelsov.com"),
-);
 const game = client("/api");
 
 // The answers' shapes, and how the game reads names and lines, come with the
@@ -30,10 +23,6 @@ export const ON_WEBSITE = /(^|\.)spencerstrelsov\.com$/.test(location.hostname);
 export const photoUrl = (id: string) => `/api/photos/${id}.jpg`;
 
 export const api = {
-  /** Checks a guest's name on the website, for the drink menu. */
-  login: (name: string) =>
-    website<{ name: string }>("/login", { body: { name } }),
-
   board: () => game<Board>("/board"),
   /** The game's address on the home Wi-Fi, if the server isn't on loopback. */
   address: () => game<{ url: string | null }>("/address"),
@@ -67,6 +56,9 @@ export const api = {
     game<Host>("/host/undo", { token: password, body: { kill } }),
   reset: (password: string) =>
     game<Host>("/host/reset", { token: password, body: {} }),
+  /** Deletes every guest, photo and game, as on a fresh install. */
+  startOver: (password: string) =>
+    game<Host>("/host/start-over", { token: password, body: {} }),
 };
 
 /** Something this phone keeps, in local storage. */
@@ -92,9 +84,6 @@ function kept<T>(key: string, valid: (value: unknown) => value is T) {
 }
 
 const isString = (value: unknown): value is string => typeof value === "string";
-
-/** The guest's name, once the website knows it. */
-export const websiteName = kept("assassin.website", isString);
 
 /** The guest signed in to the game on this phone. */
 export const session = kept(

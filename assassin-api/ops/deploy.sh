@@ -15,7 +15,6 @@ main() {
   # From / since it can't enter your home.
   cd /
   sudo -n -u _party27 -H /bin/bash -c "$(declare -f deploy); deploy $(printf %q "$branch")"
-  curl -sf --retry 15 --retry-delay 1 --retry-all-errors http://127.0.0.1:3927/health
   curl -sf --retry 15 --retry-delay 1 --retry-all-errors -o /dev/null http://127.0.0.1:2727/27
   echo " healthy"
 }

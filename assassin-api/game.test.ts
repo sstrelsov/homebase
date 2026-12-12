@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { Game } from "./game";
+import type { Board } from "./views";
 
 const GUESTS = ["Ann", "Bo", "Cy", "Di", "Ed"];
 const TASKS = ["Hold my drink", "Say cheese", "Give me a high five"];
@@ -66,6 +67,13 @@ function ring(targets: Record<string, string>, start: string) {
 }
 
 const lastKill = (game: Game) => game.host().last?.id ?? 0;
+
+/** The board, which must be in `phase`. */
+function boardIn<P extends Board["phase"]>(game: Game, phase: P) {
+  const board = game.board();
+  if (board.phase !== phase) throw new Error(`The board is ${board.phase}`);
+  return board as Extract<Board, { phase: P }>;
+}
 
 describe("the ring", () => {
   test("everyone hunts someone else, in one ring through everyone", () => {
@@ -273,7 +281,6 @@ describe("starting", () => {
     );
     game.setGuests(["Ann", "Bo"]);
     game.join("Ann");
-    game.login("Bo"); // the website doesn't count
     expect(() => game.start(TASKS)).toThrow(
       "At least 2 guests must sign in first",
     );
@@ -317,7 +324,7 @@ describe("the guest list", () => {
     expect(game.host().players.map((p) => p.name)).toEqual(["Ann Lee", "Cy"]);
     expect(game.me(ann)).toMatchObject({ name: "Ann Lee", photo });
     expect(() => game.me(bo)).toThrow("Sign in again");
-    expect(() => game.login("Bo")).toThrow("Not on the list");
+    expect(() => game.join("Bo")).toThrow("Not on the list");
   });
 
   test("takes a guest's selfie off with them", () => {
@@ -328,11 +335,47 @@ describe("the guest list", () => {
     expect(() => game.photo(photo)).toThrow("No such photo");
   });
 
-  test("can't change during a game", () => {
-    const { game } = party();
-    expect(() => game.setGuests(["X", "Y"])).toThrow(
-      "A game is on. Reset it first",
+  test("during a game, takes late guests, who sign in and play the next one", () => {
+    const { game, me } = party(["ann lee", "Bo"]);
+    game.setGuests(["Ann  Lee", "Bo", "Cy"]);
+    expect(game.host().players.map((p) => p.name)).toEqual([
+      "Ann Lee",
+      "Bo",
+      "Cy",
+    ]);
+    expect(me("ann lee")).toMatchObject({ name: "Ann Lee", state: "hunting" });
+    const cy = game.join("cy").token;
+    const photo = game.setPhoto(cy, JPEG);
+    expect(game.me(cy)).toMatchObject({ state: "late", photo });
+    game.reset();
+    game.start(TASKS);
+    expect(game.me(cy).state).toBe("hunting");
+  });
+
+  test("keeps the game's players on it, in or out, until the game ends", () => {
+    const { game, kill } = party(["Ann", "Bo", "Cy"]);
+    game.setGuests(["Ann", "Bo", "Cy", "Di"]);
+    kill("Cy");
+    expect(() => game.setGuests(["Ann", "Bo", "Di"])).toThrow(
+      "Cy is in this game. End the game first",
     );
+    expect(() => game.setGuests(["Ann", "Bob", "Cy", "Di"])).toThrow(
+      "Bo is in this game. End the game first",
+    );
+    expect(() => game.setGuests(["Di"])).toThrow(
+      "Ann, Bo, and Cy are in this game. End the game first",
+    );
+    expect(game.host().players.map((p) => p.name)).toEqual([
+      "Ann",
+      "Bo",
+      "Cy",
+      "Di",
+    ]);
+    // A guest who isn't playing can go.
+    game.setGuests(["Ann", "Bo", "Cy"]);
+    game.reset();
+    game.setGuests(["Ann"]);
+    expect(game.host().players.map((p) => p.name)).toEqual(["Ann"]);
   });
 });
 
@@ -345,20 +388,12 @@ describe("signing in", () => {
 
   test("finds a guest whatever the case, spacing or apostrophe", () => {
     const game = listed();
-    expect(game.login("  ann   LEE ").name).toBe("Ann Lee");
+    expect(game.join("  ann   LEE ").name).toBe("Ann Lee");
     expect(game.join("d’angelo").name).toBe("D'Angelo");
   });
 
   test("turns away a name not on the list", () => {
-    expect(() => listed().login("Ann")).toThrow("Not on the list");
     expect(() => listed().join("Ann")).toThrow("Not on the list");
-  });
-
-  test("on the website, works on any number of phones, and gives no token", () => {
-    const game = listed();
-    expect(game.login("bo")).toEqual({ name: "Bo" });
-    game.join("Bo");
-    expect(game.login("Bo")).toEqual({ name: "Bo" });
   });
 
   test("to the game, works on one phone until the host frees the name", () => {
@@ -457,15 +492,9 @@ describe("claiming and answering", () => {
       target: { name: before[target] },
       claimed: false,
     });
-    const board = game.board();
+    const board = boardIn(game, "on");
     expect(board.left).toBe(GUESTS.length - 1);
-    expect(board.players[0]).toEqual({
-      name: hunter,
-      photo: null,
-      kills: 1,
-      out: false,
-    });
-    expect(board.kills).toEqual([{ hunter, target }]);
+    expect(board.players[0]).toEqual({ name: hunter, photo: null, kills: 1 });
     const host = game.host().players;
     expect(host.find((p) => p.name === target)?.gotBy).toBe(hunter);
     expect(host.find((p) => p.name === hunter)?.gotBy).toBe(null);
@@ -481,7 +510,7 @@ describe("claiming and answering", () => {
     expect(targets()).toEqual(before);
     expect(me("Ann")).toMatchObject({ claimed: false });
     expect(me(target)).toMatchObject({ asked: null, claimed: true });
-    expect(game.board().left).toBe(GUESTS.length);
+    expect(boardIn(game, "on").left).toBe(GUESTS.length);
   });
 
   test("there's nothing to answer until your hunter claims you", () => {
@@ -531,8 +560,9 @@ describe("undo", () => {
     game.undo(lastKill(game));
     expect(targets()).toEqual(before);
     expect(me("Ann").state).toBe("hunting");
-    expect(game.board()).toMatchObject({ left: GUESTS.length, kills: [] });
-    expect(game.board().players.find((p) => p.name === hunter)?.kills).toBe(0);
+    const board = boardIn(game, "on");
+    expect(board.left).toBe(GUESTS.length);
+    expect(board.players.find((p) => p.name === hunter)?.kills).toBe(0);
   });
 
   test("voids the hunter's claim on the target after", () => {
@@ -555,7 +585,7 @@ describe("undo", () => {
     const seen = lastKill(game);
     kill("Bo");
     expect(() => game.undo(seen)).toThrow("Someone else got someone since");
-    expect(game.board().left).toBe(GUESTS.length - 2);
+    expect(boardIn(game, "on").left).toBe(GUESTS.length - 2);
   });
 });
 
@@ -565,22 +595,34 @@ describe("reset", () => {
     const photo = game.setPhoto(token("Ann"), JPEG);
     kill("Bo");
     game.reset();
-    expect(game.board()).toMatchObject({
-      phase: "lobby",
-      left: 0,
-      winner: null,
-      kills: [],
-    });
-    expect(game.board().players).toHaveLength(GUESTS.length);
+    expect(boardIn(game, "lobby").players).toHaveLength(GUESTS.length);
     expect(me("Ann")).toMatchObject({ state: "lobby", photo });
     expect(me("Bo").state).toBe("lobby");
     game.start(["Wave", "Bow"]);
-    expect(game.board()).toMatchObject({
-      phase: "on",
-      left: GUESTS.length,
-      kills: [],
-    });
+    const board = boardIn(game, "on");
+    expect(board.left).toBe(GUESTS.length);
+    expect(board.players.every((p) => p.kills === 0)).toBe(true);
     expect(me("Bo")).toMatchObject({ state: "hunting", task: null });
+  });
+});
+
+describe("starting over", () => {
+  test("deletes every guest, photo, sign-in and game, as on a fresh install", () => {
+    const { game, token, kill } = party();
+    const photo = game.setPhoto(token("Ann"), JPEG);
+    kill("Bo");
+    game.startOver();
+    expect(game.host()).toEqual(fresh().host());
+    expect(game.board()).toEqual(fresh().board());
+    expect(() => game.me(token("Ann"))).toThrow("Sign in again");
+    expect(() => game.join("Ann")).toThrow("Not on the list");
+    expect(() => game.photo(photo)).toThrow("No such photo");
+
+    game.setGuests(["Ann", "Bo"]);
+    const ann = game.join("Ann").token;
+    game.join("Bo");
+    game.start(TASKS);
+    expect(game.me(ann)).toMatchObject({ state: "hunting", photo: null });
   });
 });
 
@@ -589,17 +631,14 @@ describe("the winner", () => {
     const { game, token, me, targets, kill } = party();
     // The winner has no target, so targets() empties at the end.
     while (Object.keys(targets()).length) {
-      expect(game.board()).toMatchObject({ phase: "on", winner: null });
+      expect(game.board().phase).toBe("on");
       kill(Object.keys(targets()).find((name) => name !== "Ann") ?? "");
     }
-    expect(game.board()).toMatchObject({
-      phase: "over",
-      left: 1,
-      winner: "Ann",
-    });
+    const board = boardIn(game, "over");
+    expect(board.winner).toEqual({ name: "Ann", photo: null });
     expect(me("Ann").state).toBe("won");
     expect(() => game.claim(token("Ann"))).toThrow("The game is over");
-    expect(game.board().kills).toHaveLength(GUESTS.length - 1);
+    expect(board.kills).toHaveLength(GUESTS.length - 1);
   });
 
   test("in a game of two, whoever answers yes first loses", () => {
@@ -608,53 +647,86 @@ describe("the winner", () => {
     claim("Bo");
     game.answer(token("Bo"), true);
     expect(me("Ann").state).toBe("won");
-    expect(game.board().winner).toBe("Ann");
+    expect(boardIn(game, "over").winner.name).toBe("Ann");
     expect(() => game.answer(token("Ann"), true)).toThrow("The game is over");
   });
 });
 
 describe("the leaderboard", () => {
-  test("in the lobby, shows the guests signed in to the game", () => {
+  test("in the lobby, shows the guests signed in to the game, by name", () => {
     const game = fresh();
     game.setGuests(["Ann", "Bo", "Cy"]);
     game.join("Cy");
     game.join("Ann");
-    game.login("Bo");
     expect(game.board()).toEqual({
       phase: "lobby",
-      left: 0,
-      winner: null,
       players: [
-        { name: "Ann", photo: null, kills: 0, out: false },
-        { name: "Cy", photo: null, kills: 0, out: false },
+        { name: "Ann", photo: null },
+        { name: "Cy", photo: null },
       ],
-      kills: [],
     });
   });
 
-  test("ranks by kills, then players still in, then name", () => {
+  test("during a game, shows how many are left and everyone's kills, and nothing of who is out", () => {
     const { game, targets, kill } = party();
     // Kill the ones who are Ann's target in turn, so Ann gets every kill.
     kill(targets().Ann);
     kill(targets().Ann);
-    const players = game.board().players;
-    expect(players[0]).toMatchObject({ name: "Ann", kills: 2 });
-    const rest = players.slice(1);
-    const order = (p: { out: boolean; name: string }) =>
-      `${Number(p.out)}${p.name}`;
-    expect(rest.map(order)).toEqual(rest.map(order).sort());
-    expect(rest.filter((p) => p.out)).toHaveLength(2);
+    const board = boardIn(game, "on");
+    expect(Object.keys(board).sort()).toEqual(["left", "phase", "players"]);
+    expect(board.left).toBe(GUESTS.length - 2);
+    // Everyone who started, most kills first, then by name: the two out
+    // among them, just like the rest.
+    expect(board.players).toEqual([
+      { name: "Ann", photo: null, kills: 2 },
+      ...GUESTS.filter((name) => name !== "Ann").map((name) => ({
+        name,
+        photo: null,
+        kills: 0,
+      })),
+    ]);
   });
 
-  test("shows the last 5 kills, newest first", () => {
-    const { game, kill } = party(["A", "B", "C", "D", "E", "F", "G"]);
-    const victims = ["B", "C", "D", "E", "F", "G"].map((name) => {
-      kill(name);
-      return name;
+  test("at the end, reveals the winner, everyone's kills, and every kill with its task", () => {
+    const { game, me, targets, kill } = party(["Ann", "Bo", "Cy"]);
+    const done = [1, 2].map(() => {
+      const target = targets().Ann;
+      const mine = me("Ann");
+      // kill() has Ann pick her card's first task.
+      const task = mine.state === "hunting" ? mine.options[0] : "";
+      kill(target);
+      return { hunter: "Ann", target, task };
     });
-    expect(game.board().kills.map((k) => k.target)).toEqual(
-      victims.slice(-5).reverse(),
-    );
+    expect(game.board()).toEqual({
+      phase: "over",
+      winner: { name: "Ann", photo: null },
+      players: [
+        { name: "Ann", photo: null, kills: 2 },
+        { name: "Bo", photo: null, kills: 0 },
+        { name: "Cy", photo: null, kills: 0 },
+      ],
+      kills: done,
+    });
+  });
+
+  test("an undo after the end goes back to the game, secret again", () => {
+    const { game, me, targets, kill } = party(["Ann", "Bo", "Cy"]);
+    kill(targets().Ann);
+    const last = targets().Ann;
+    kill(last);
+    expect(game.board().phase).toBe("over");
+    game.undo(lastKill(game));
+    expect(game.board()).toEqual({
+      phase: "on",
+      left: 2,
+      players: expect.any(Array),
+    });
+    expect(boardIn(game, "on").players.find((p) => p.name === last)).toEqual({
+      name: last,
+      photo: null,
+      kills: 0,
+    });
+    expect(me(last).state).toBe("hunting");
   });
 });
 

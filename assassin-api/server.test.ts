@@ -1,17 +1,16 @@
-// A whole party over HTTP: the host lists the guests, fake guests sign in on
-// the website and in the game, take selfies, and play to a winner through the
-// API, with a refusal, an undo and a freed phone on the way. Then what each
-// port refuses.
+// A whole party over HTTP: the host lists the guests, fake guests sign in,
+// take selfies, and play to a winner through the API, with a late guest,
+// refusals, an undo and a freed phone on the way. Then starting over, and
+// what the server refuses.
 import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Game } from "./game";
-import { homeAddress, isPrivate, serveGame, servePublic } from "./server";
+import { homeAddress, isPrivate, serveGame } from "./server";
 import type { Board, Host, Me, Session } from "./views";
 
-const SITE = "https://spencerstrelsov.com";
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70]);
 
 // A stand-in for the site's build.
@@ -23,20 +22,6 @@ writeFileSync(join(build, "27", "index.html"), "the game");
 writeFileSync(join(build, "assets", "app.js"), "code");
 
 const db = () => new Game(new Database(":memory:", { strict: true }));
-const game = db();
-const site = servePublic({ game, origins: [SITE], port: 0 });
-const party = serveGame({
-  game,
-  password: "secret",
-  port: 0,
-  hostname: "127.0.0.1",
-  site: build,
-});
-afterAll(() => {
-  site.stop();
-  party.stop();
-  rmSync(build, { recursive: true });
-});
 
 interface Call {
   token?: string;
@@ -69,24 +54,42 @@ async function call<T>(
   return { status: res.status, headers: res.headers, data: data as T };
 }
 
-/** The website's API, as the site calls it through the tunnel. */
-const web = <T>(path: string, options: Call = {}) =>
-  call<T>(site, path, {
-    ...options,
-    headers: {
-      origin: SITE,
-      "cf-connecting-ip": "1.1.1.1",
-      ...options.headers,
-    },
+/** A new game's server, and calls to it as the phones make. */
+function serve() {
+  const party = serveGame({
+    game: db(),
+    password: "secret",
+    port: 0,
+    hostname: "127.0.0.1",
+    site: build,
   });
-/** The game's API, on the home Wi-Fi. */
-const api = <T>(path: string, options: Call = {}) =>
-  call<T>(party, `/api${path}`, options);
-const host = (path = "", body?: unknown) =>
-  api<Host>(`/host${path}`, { token: "secret", body });
+  /** The game's API, on the home Wi-Fi. */
+  const api = <T>(path: string, options: Call = {}) =>
+    call<T>(party, `/api${path}`, options);
+  return {
+    party,
+    api,
+    host: (path = "", body?: unknown) =>
+      api<Host>(`/host${path}`, { token: "secret", body }),
+    /** A selfie, sent from a guest's phone. */
+    selfie: (token: string) =>
+      api<{ photo: string }>("/photo", {
+        token,
+        body: JPEG,
+        headers: { "content-type": "image/jpeg" },
+      }),
+    stop: () => party.stop(),
+  };
+}
+
+const { party, api, host, selfie, stop } = serve();
+afterAll(() => {
+  stop();
+  rmSync(build, { recursive: true });
+});
 
 describe("a party, start to finish", () => {
-  test("plays out over both ports", async () => {
+  test("plays out over HTTP", async () => {
     expect((await api<Board>("/board")).data.phase).toBe("lobby");
     expect((await api("/host", { token: "guess" })).status).toBe(401);
 
@@ -94,12 +97,7 @@ describe("a party, start to finish", () => {
     const listed = await host("/guests", { names });
     expect(listed.data.players.map((p) => p.name)).toEqual(names);
 
-    // On the website, any phone may sign in, for the drink menu.
-    const visit = await web("/login", { body: { name: " ANN " } });
-    expect(visit.data).toEqual({ name: "Ann" });
-    expect((await web("/login", { body: { name: "Zed" } })).status).toBe(404);
-
-    // In the game, one phone per name.
+    // One phone per name.
     const phones = new Map<string, string>();
     for (const name of names) {
       const joined = await api<Session>("/join", {
@@ -117,12 +115,7 @@ describe("a party, start to finish", () => {
     );
 
     // Ann's selfie.
-    const shot = await api<{ photo: string }>("/photo", {
-      token: phone("Ann"),
-      body: JPEG,
-      headers: { "content-type": "image/jpeg" },
-    });
-    const photo = shot.data.photo;
+    const photo = (await selfie(phone("Ann"))).data.photo;
     const image = await fetch(new URL(`/api/photos/${photo}.jpg`, party.url));
     expect(image.headers.get("content-type")).toBe("image/jpeg");
     expect(new Uint8Array(await image.arrayBuffer())).toEqual(JPEG);
@@ -132,6 +125,22 @@ describe("a party, start to finish", () => {
     ).toBe("on");
     const me = async (name: string) =>
       (await api<Me>("/me", { token: phone(name) })).data;
+
+    // Ed comes late: the host adds him, and he signs in, takes his selfie and
+    // waits for the next game. Bo stays on the list till this one ends.
+    const late = await host("/guests", { names: [...names, "Ed"] });
+    expect(late.data.players.map((p) => p.name)).toEqual([...names, "Ed"]);
+    const ed = await api<Session>("/join", { body: { name: "ed" } });
+    phones.set("Ed", ed.data.token);
+    expect((await selfie(phone("Ed"))).status).toBe(200);
+    expect((await me("Ed")).state).toBe("late");
+    expect(
+      await host("/guests", { names: ["Ann", "Cy", "Di", "Ed"] }),
+    ).toMatchObject({
+      status: 409,
+      data: { error: "Bo is in this game. End the game first" },
+    });
+
     const targetOf = async (name: string) => {
       const mine = await me(name);
       return mine.state === "hunting" ? mine.target.name : "";
@@ -170,12 +179,23 @@ describe("a party, start to finish", () => {
     await api("/answer", { token: phone(first), body: { yes: true } });
     expect(await me(first)).toMatchObject({ state: "out", gotBy: "Ann" });
 
+    // The TV keeps the game secret: how many are left and everyone's kills,
+    // with nothing to tell the one who's out from the rest, and no kill list.
+    expect((await api<Board>("/board")).data).toEqual({
+      phase: "on",
+      left: 3,
+      players: [
+        { name: "Ann", photo, kills: 1 },
+        ...["Bo", "Cy", "Di"].map((name) => ({ name, photo: null, kills: 0 })),
+      ],
+    });
+
     // The host undoes it, and the target is back.
     const seen = (await host()).data.last;
     expect(seen).toMatchObject({ hunter: "Ann", target: first });
     await host("/undo", { kill: seen?.id });
     expect((await me(first)).state).toBe("hunting");
-    expect((await api<Board>("/board")).data.left).toBe(4);
+    expect((await api<Board>("/board")).data).toMatchObject({ left: 4 });
 
     // Bo loses his phone; the host frees his name for another.
     await host("/free", { name: "Bo" });
@@ -199,21 +219,53 @@ describe("a party, start to finish", () => {
       });
       expect(answer.data).toMatchObject({ state: "out", gotBy: "Ann" });
     }
+    // The end reveals it all: the winner, the kills, and each one's task.
     const board = (await api<Board>("/board")).data;
-    expect(board).toMatchObject({ phase: "over", left: 1, winner: "Ann" });
-    expect(board.players[0]).toEqual({
-      name: "Ann",
-      photo,
-      kills: 3,
-      out: false,
-    });
+    if (board.phase !== "over") throw new Error(`The board is ${board.phase}`);
+    expect(board.winner).toEqual({ name: "Ann", photo });
+    expect(board.players[0]).toEqual({ name: "Ann", photo, kills: 3 });
+    expect(board.kills.map((kill) => kill.hunter)).toEqual([
+      "Ann",
+      "Ann",
+      "Ann",
+    ]);
+    for (const kill of board.kills)
+      expect(["Hold my drink", "Wave"]).toContain(kill.task);
     expect((await me("Ann")).state).toBe("won");
 
     // Reset: back to the lobby, everyone still signed in.
     await host("/reset", {});
     expect((await me("Ann")).state).toBe("lobby");
+    expect((await me("Ed")).state).toBe("lobby");
     expect((await api<Board>("/board")).data.phase).toBe("lobby");
   });
+});
+
+test("starting over deletes everyone, and signs their phones out", async () => {
+  const { api, host, selfie, stop } = serve();
+  await host("/guests", { names: ["Ann", "Bo"] });
+  const join = async (name: string) =>
+    (await api<Session>("/join", { body: { name } })).data.token;
+  const ann = await join("Ann");
+  await join("Bo");
+  const { photo } = (await selfie(ann)).data;
+  await host("/start", { tasks: ["Wave", "Bow"] });
+
+  expect((await host("/start-over", {})).data).toEqual({
+    phase: "lobby",
+    players: [],
+    last: null,
+  });
+  expect((await api<Board>("/board")).data).toMatchObject({
+    phase: "lobby",
+    players: [],
+  });
+  expect((await api("/me", { token: ann })).status).toBe(401);
+  expect((await api(`/photos/${photo}.jpg`)).status).toBe(404);
+  expect((await api("/join", { body: { name: "Ann" } })).status).toBe(404);
+  // The host's password stays.
+  expect((await host()).status).toBe(200);
+  stop();
 });
 
 test("refusals come back with their reasons", async () => {
@@ -231,36 +283,11 @@ test("refusals come back with their reasons", async () => {
   // A body that isn't a JSON object is as good as an empty one.
   for (const body of [null, 7, "Ann"]) {
     expect((await api("/join", { body })).status).toBe(400);
-    expect((await web("/login", { body })).status).toBe(400);
   }
   expect((await api("/nowhere")).status).toBe(404);
   expect((await api("/photos/nope.jpg")).status).toBe(404);
   const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
   expect((await api("/photo", { token: "x", body: png })).status).toBe(401);
-});
-
-describe("the website's port", () => {
-  test("answers only sign-in and the drink menu", async () => {
-    for (const path of ["/board", "/me", "/host", "/api/board", "/27"])
-      expect((await web(path)).status).toBe(404);
-    for (const path of ["/claim", "/join", "/photo", "/host/reset"])
-      expect((await web(path, { body: {} })).status).toBe(404);
-    expect((await web("/health")).data).toBe("ok");
-  });
-
-  test("lets the site's origin in, and no other", async () => {
-    const ours = await web("/health");
-    expect(ours.headers.get("access-control-allow-origin")).toBe(SITE);
-    const theirs = await web("/health", {
-      headers: { origin: "https://example.com" },
-    });
-    expect(theirs.headers.get("access-control-allow-origin")).toBe(null);
-  });
-
-  test("caps a request's size", async () => {
-    const big = await web("/login", { body: { name: "x".repeat(20_000) } });
-    expect(big.status).toBe(413);
-  });
 });
 
 describe("the game's port", () => {

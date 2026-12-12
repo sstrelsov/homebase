@@ -7,7 +7,7 @@ interface SignInProps {
   submit: (name: string) => Promise<void>;
 }
 
-/** The first screen, on the website and in the game: the guest's name. */
+/** The game's first screen: the guest's name. */
 const SignIn = ({ submit }: SignInProps) => {
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);

@@ -18,8 +18,7 @@ U=${1:?"which account? sudo $0 _party27 [branch]"}
 BRANCH=${2:-main}
 REPO_URL=https://github.com/sstrelsov/homebase.git
 LABEL=me.strelsov.party27.api
-PORT=3927      # the website's, on loopback, behind the tunnel
-GAME_PORT=2727 # the game's, on the home network
+GAME_PORT=2727 # on the home network
 LOGS=/Library/Logs/party27
 
 "$HERE/scripts/service-account.sh" "$U"
@@ -36,14 +35,12 @@ as git -C "$REPO" log --oneline -1
 
 # Its settings, once. Only the account reads them. The host password is
 # Spencer's pick, "admin": the host page answers only on the home Wi-Fi and
-# the tailnet (server.ts), never through the tunnel.
+# the tailnet (server.ts), never from the internet.
 as install -d -m 700 "$C"
 if [ ! -f "$C/api.env" ]; then
   printf '%s\n' \
     "DATABASE_FILE=$C/game.sqlite" \
     "ADMIN_PASSWORD=admin" \
-    "ALLOWED_ORIGINS=https://spencerstrelsov.com,https://www.spencerstrelsov.com" \
-    "PORT=$PORT" \
     "GAME_PORT=$GAME_PORT" \
     "SITE_DIR=$REPO/build" | as tee "$C/api.env" >/dev/null
   as chmod 600 "$C/api.env"
@@ -96,9 +93,8 @@ start_daemon "$PLIST"
 echo "started $LABEL (as $U)"
 
 for _ in $(seq 20); do
-  if curl -sf "http://127.0.0.1:$PORT/health" >/dev/null &&
-    curl -sf "http://127.0.0.1:$GAME_PORT/api/health" >/dev/null; then
-    echo "healthy on 127.0.0.1:$PORT and *:$GAME_PORT"
+  if curl -sf "http://127.0.0.1:$GAME_PORT/api/health" >/dev/null; then
+    echo "healthy on *:$GAME_PORT"
     exit 0
   fi
   sleep 1

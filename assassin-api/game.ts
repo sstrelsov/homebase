@@ -65,8 +65,6 @@ const MAX_GUESTS = 200;
 const MAX_NAME = 24;
 const MAX_TASKS = 100;
 const MAX_TASK = 100;
-/** Kills on the leaderboard. */
-const RECENT_KILLS = 5;
 /** A selfie's largest size. The site sends about 50 KB, at 512 pixels. */
 export const MAX_PHOTO = 300 * 1024;
 
@@ -186,13 +184,12 @@ export class Game {
   }
 
   /**
-   * Sets the guest list, between games. Guests still on it keep their
-   * sign-ins and selfies.
+   * Sets the guest list, at any time. Guests still on it keep their
+   * sign-ins and selfies, and those added during a game play the next one.
+   * The game's players stay on it until the game ends.
    */
   setGuests(names: string[]) {
-    const { guests, phase } = this.load();
-    if (phase !== "lobby")
-      throw new Refusal(409, "A game is on. Reset it first");
+    const { guests } = this.load();
     const list = tidy(names);
     if (list.length > MAX_GUESTS)
       throw new Refusal(400, `${MAX_GUESTS} guests at most`);
@@ -204,6 +201,14 @@ export class Game {
       if (byKey.has(nameKey(name)))
         throw new Refusal(400, `Two guests are named ${name}`);
       byKey.set(nameKey(name), name);
+    }
+    const playing = guests
+      .filter((guest) => guest.seat !== null && !byKey.has(nameKey(guest.name)))
+      .map((guest) => guest.name);
+    if (playing.length) {
+      const who = new Intl.ListFormat("en").format(playing);
+      const are = playing.length > 1 ? "are" : "is";
+      throw new Refusal(409, `${who} ${are} in this game. End the game first`);
     }
 
     this.db.transaction(() => {
@@ -222,14 +227,6 @@ export class Game {
       for (const name of byKey.values())
         this.db.run("insert into players (name) values (?)", [name]);
     })();
-  }
-
-  /**
-   * Checks a name on the website, which only shows the drink menu, on any
-   * number of phones.
-   */
-  login(name: string) {
-    return { name: this.guest(name).name };
   }
 
   /** Signs a guest in to the game, on one phone, until the host frees them. */
@@ -321,6 +318,15 @@ export class Game {
     })();
   }
 
+  /** Starts over, as on a fresh install: no guests, photos or games. */
+  startOver() {
+    this.db.transaction(() => {
+      this.db.run("delete from kills");
+      this.db.run("delete from players");
+      this.db.run("delete from photos");
+    })();
+  }
+
   /** The holder of a card picks one of its two tasks, 1 or 2, for good. */
   pick(token: string, pick: number) {
     const { player } = this.inPlay(token);
@@ -399,33 +405,38 @@ export class Game {
     })();
   }
 
+  /**
+   * The TV's board. During a game it keeps the game secret: it says how many
+   * are left and each player's kills, but nothing of who is out or who got
+   * whom, until the end reveals it all.
+   */
   board(): Board {
-    const { guests, players, kills, alive, gotBy, phase, name } = this.load();
-    const shown =
-      phase === "lobby" ? guests.filter((guest) => guest.token) : players;
+    const { guests, players, kills, alive, phase, name } = this.load();
+    const byName = (a: Face, b: Face) => a.name.localeCompare(b.name);
+    if (phase === "lobby")
+      return {
+        phase,
+        players: guests
+          .filter((guest) => guest.token)
+          .map(face)
+          .sort(byName),
+      };
+    const ranked = players
+      .map((player) => ({
+        ...face(player),
+        kills: kills.filter((kill) => kill.hunter === player.id).length,
+      }))
+      .sort((a, b) => b.kills - a.kills || byName(a, b));
+    if (phase === "on") return { phase, left: alive.length, players: ranked };
     return {
       phase,
-      left: alive.length,
-      winner: phase === "over" ? alive[0].name : null,
-      players: shown
-        .map((player) => ({
-          ...face(player),
-          kills: kills.filter((kill) => kill.hunter === player.id).length,
-          out: gotBy.has(player.id),
-        }))
-        .sort(
-          (a, b) =>
-            b.kills - a.kills ||
-            Number(a.out) - Number(b.out) ||
-            a.name.localeCompare(b.name),
-        ),
-      kills: kills
-        .slice(-RECENT_KILLS)
-        .reverse()
-        .map((kill) => ({
-          hunter: name(kill.hunter),
-          target: name(kill.target),
-        })),
+      winner: face(alive[0]),
+      players: ranked,
+      kills: kills.map((kill) => ({
+        hunter: name(kill.hunter),
+        target: name(kill.target),
+        task: tasks(kill).task ?? "",
+      })),
     };
   }
 

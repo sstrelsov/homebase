@@ -57,13 +57,13 @@ Unlisted Connections-style game with a stache group and a leaderboard. **[`stach
 Unlisted Assassin party game for Spencer's birthday, with tasks, photos, a drink menu, a TV board and a host page, all in one look, L'Appartement 1F. **[`assassin-api/README.md`](assassin-api/README.md) is the full guide.** The rules that matter most:
 
 - The UI is `src/pages/Assassin.tsx` and `src/assassin/`; the server is `assassin-api/` (dependency-free Bun + SQLite), running on the Studio as its own service account, `_party27`.
-- **The game runs only on the home Wi-Fi** (and the tailnet, for Spencer's host app), at the Studio's address on port 2727 over plain HTTP, which also serves the site's build. `spencerstrelsov.com/27` has only sign-in by name and the drink menu, through the `stached` tunnel at `https://api27.spencerstrelsov.com` (port 3927, loopback). Never route the tunnel, or anything else from the internet, to the game's port.
+- **The game runs only on the home Wi-Fi** (and the tailnet, for Spencer's host app), at the Studio's address on port 2727 over plain HTTP, which also serves the site's build. `spencerstrelsov.com/27` has only the drink menu, for anyone, and calls nothing on the Studio. Never route a tunnel, or anything else from the internet, to the game's port.
 - **This repo is public.** The game and the photos live only on the Studio (`/Users/_party27/.config/party27/`). The host password is `admin`, Spencer's pick, so the host routes must stay on the game's port only.
 - **Schema changes are new numbered files in `assassin-api/migrations/`.** Never edit a shipped migration.
 - **Deploy with `make deploy-27`** (no root; it backs up first, then builds the game's pages on the Studio). Deploy before merging a site change that needs a new endpoint. `assassin-api/ops/install.sh` set it up once, as root; the operator runs the account's commands as the account and never its code as themself.
 - The drink menu is `src/assassin/drinks.ts` (Spencer's list, in his words) and the starter tasks `src/assassin/tasks.ts`. Don't add tracking.
 - The host page is also Spencer's home-screen app, at `https://studio.<tailnet>.ts.net:8427/27/host` (Tailscale Serve to the game's port). See The host's home-screen app in the README.
-- Leave the live game's ports (3927, 2727, and Serve's 8427) alone; a `make phone` run uses 3926 and 2726.
+- Leave the live game's ports (2727, and Serve's 8427) alone; a `make phone` run uses 2726.
 
 ## Testing on your phone (`make phone`)
 

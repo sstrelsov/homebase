@@ -45,21 +45,29 @@ export interface Face {
   photo: string | null;
 }
 
-/** The leaderboard, for a TV at the party. */
-export interface Board {
-  phase: Phase;
-  /** Players still in. */
-  left: number;
-  /** The last player in, once the game is over. */
-  winner: string | null;
-  /**
-   * In the lobby, the guests signed in so far, by name. In a game, its
-   * players: most kills first, then players still in, then by name.
-   */
-  players: (Face & { kills: number; out: boolean })[];
-  /** The last few kills, newest first. */
-  kills: { hunter: string; target: string }[];
-}
+/** A player on the board: their kills, most first, then by name. */
+export type Ranked = Face & { kills: number };
+
+/**
+ * The leaderboard, for a TV at the party. A game on keeps its secrets: who
+ * is out, and who got whom, wait for the end.
+ */
+export type Board =
+  | /** The guests signed in so far, by name. */ {
+      phase: "lobby";
+      players: Face[];
+    }
+  | /** Players still in, and everyone who started, out or not. */ {
+      phase: "on";
+      left: number;
+      players: Ranked[];
+    }
+  | /** The last player in, everyone's kills, and every kill in order. */ {
+      phase: "over";
+      winner: Face;
+      players: Ranked[];
+      kills: { hunter: string; target: string; task: string }[];
+    };
 
 /** A guest's own page in the game, once they've signed in. */
 export type Me = Face &
