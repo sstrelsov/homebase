@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
+import { BANK } from "./bank";
 import { Game } from "./game";
 
 const GUESTS = ["Ann", "Bo", "Cy", "Di", "Ed"];
@@ -224,6 +225,58 @@ describe("cards", () => {
     const bo = me("Bo");
     if (bo.state !== "hunting") throw new Error("not hunting");
     expect([...bo.options].sort()).toEqual(["Bow", "Wave"]);
+  });
+
+  test("can trade the task locked in for a new one from the bank, once a card", () => {
+    const { game, token, me, hunts } = party();
+    expect(() => game.swap(token("Ann"))).toThrow("Pick a task first");
+    game.pick(token("Ann"), 1);
+    const before = hunts().Ann;
+    game.swap(token("Ann"));
+    const after = hunts().Ann;
+    expect(after.options).toEqual(before.options);
+    expect(BANK).toContain(after.task ?? "");
+    expect(after.options).not.toContain(after.task);
+    expect(() => game.swap(token("Ann"))).toThrow("You got a new task already");
+    expect(me("Ann")).toMatchObject({ task: after.task });
+    expect(game.host().players.find((p) => p.name === "Ann")?.card).toEqual(
+      after,
+    );
+  });
+
+  test("trade for a task no card in play holds", () => {
+    const { game, token, hunts } = party(GUESTS, BANK.slice(0, 3));
+    for (const name of GUESTS) {
+      game.pick(token(name), 2);
+      game.swap(token(name));
+    }
+    const swapped = Object.values(hunts()).map((hunt) => hunt.task);
+    expect(new Set(swapped).size).toBe(GUESTS.length);
+    for (const task of swapped) expect(BANK.slice(3)).toContain(task ?? "");
+  });
+
+  test("can't trade while the target is asked", () => {
+    const { game, token, claim } = party();
+    claim("Ann");
+    expect(() => game.swap(token("Ann"))).toThrow(
+      "Wait for your target to answer",
+    );
+  });
+
+  test("give a hunter who takes over a card a new trade; undo brings the old one back", () => {
+    const { game, token, me, hunts, kill } = party();
+    game.pick(token("Ann"), 1);
+    game.swap(token("Ann"));
+    const traded = hunts().Ann;
+    kill(traded.target);
+    expect(hunts().Ann.task).toBe(null);
+    game.pick(token("Ann"), 2);
+    game.swap(token("Ann"));
+    expect(BANK).toContain(hunts().Ann.task ?? "");
+    game.undo(lastKill(game));
+    expect(hunts().Ann).toEqual(traded);
+    expect(() => game.swap(token("Ann"))).toThrow("You got a new task already");
+    expect(me("Ann")).toMatchObject({ task: traded.task });
   });
 
   test("show on the host page: target, both tasks and the pick", () => {
@@ -730,7 +783,7 @@ describe("migrations", () => {
       task: "Nod",
     });
     expect(() => game.join("ANN")).toThrow("That name is on another phone");
-    expect(version(db)).toBe(4);
+    expect(version(db)).toBe(5);
     // Every reference points at a table that exists.
     const schema = db
       .query<{ sql: string }, []>("select sql from sqlite_master")
@@ -747,6 +800,36 @@ describe("migrations", () => {
       expect(tables).toContain(table);
   });
 
+  test("keep the Studio's game at version 4 in play, with no task traded yet", () => {
+    const db = migratedTo(4);
+    db.run(
+      `insert into players (id, name, token, seat, task1, task2, pick)
+       values (1, 'Ann', 'ann', 0, 'Wave', 'Bow', 2),
+              (2, 'Bo', 'bo', 1, 'Sing', 'Nod', null),
+              (3, 'Cy', 'cy', 2, 'Clap', 'Hum', 1)`,
+    );
+    db.run(
+      "insert into kills (hunter, target, task1, task2, pick, at) values (2, 3, 'Sing', 'Nod', 1, 1)",
+    );
+    const game = new Game(db);
+    expect(version(db)).toBe(5);
+    expect(game.me("ann")).toMatchObject({
+      target: { name: "Bo" },
+      options: ["Wave", "Bow"],
+      task: "Bow",
+    });
+    game.swap("ann");
+    const ann = game.me("ann");
+    if (ann.state !== "hunting") throw new Error("not hunting");
+    expect(BANK).toContain(ann.task ?? "");
+    // A kill from before undoes to the card it kept, with no trade.
+    game.undo(game.host().last?.id ?? 0);
+    expect(game.me("bo")).toMatchObject({
+      target: { name: "Cy" },
+      task: "Sing",
+    });
+  });
+
   test("move the Studio's game at version 3 to two tasks a card, keeping the guest list", () => {
     const db = migratedTo(3);
     db.run("insert into photos (id, jpeg) values ('p', ?)", [JPEG]);
@@ -755,7 +838,7 @@ describe("migrations", () => {
        values (1, 'Ann Lee', 'ann', 'p'), (2, 'Bo', 'bo', null), (3, 'Cy', null, null)`,
     );
     const game = new Game(db);
-    expect(version(db)).toBe(4);
+    expect(version(db)).toBe(5);
     expect(game.host()).toMatchObject({
       phase: "lobby",
       players: [

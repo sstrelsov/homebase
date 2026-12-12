@@ -46,6 +46,8 @@ export const api = {
   /** Picks one of the card's two tasks, 1 or 2, for good. */
   pick: (token: string, pick: 1 | 2) =>
     game<Me>("/pick", { token, body: { pick } }),
+  /** Trades the task picked for a new one, once a card. */
+  swap: (token: string) => game<Me>("/swap", { token, body: {} }),
   /** "I got them": asks the target to say yes. */
   claim: (token: string) => game<Me>("/claim", { token, body: {} }),
   /** The target's answer to their hunter. */

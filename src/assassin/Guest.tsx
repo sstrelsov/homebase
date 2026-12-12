@@ -142,12 +142,14 @@ const Card = ({
   alert,
   onPick,
   onClaim,
+  onSwap,
 }: {
   me: Hunting;
   busy: boolean;
   alert: ReactNode;
   onPick: (pick: 1 | 2) => void;
   onClaim: () => void;
+  onSwap: () => void;
 }) => {
   const [choice, setChoice] = useState<1 | 2 | null>(null);
   const option = (pick: 1 | 2) => (
@@ -193,6 +195,17 @@ const Card = ({
           className={css.button}
         >
           {choice ? "Lock it in" : "Pick one"}
+        </button>
+      )}
+      {/* One trade a card: a task that isn't one of its two is a trade. */}
+      {me.task && !me.claimed && me.options.includes(me.task) && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onSwap}
+          className={css.button}
+        >
+          New task
         </button>
       )}
       {alert}
@@ -308,6 +321,10 @@ const Playing = ({ mine, signOut }: { mine: Session; signOut: () => void }) => {
       alert={alert}
       onPick={(pick) => act(() => api.pick(token, pick))}
       onClaim={() => act(() => api.claim(token))}
+      onSwap={() => {
+        if (confirm("Trade your task for a new one? You get one trade."))
+          act(() => api.swap(token));
+      }}
     />
   );
 };

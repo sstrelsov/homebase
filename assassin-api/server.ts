@@ -254,6 +254,9 @@ export function serveGame(options: {
       case "POST /pick":
         game.pick(token, Number(data.pick));
         return Response.json(game.me(token));
+      case "POST /swap":
+        game.swap(token);
+        return Response.json(game.me(token));
       case "POST /claim":
         game.claim(token);
         return Response.json(game.me(token));
