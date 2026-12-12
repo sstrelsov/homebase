@@ -76,7 +76,11 @@ const Tableau = () => {
               <li key={player.name} className={player.out ? css.gone : ""}>
                 <Portrait face={player} out={player.out} />
                 <b>{player.name}</b>
-                {!lobby && <span>{player.out ? "épuisé" : player.kills}</span>}
+                {!lobby && (
+                  <span>
+                    {player.out && !player.kills ? "épuisé" : player.kills}
+                  </span>
+                )}
               </li>
             ))}
           </ul>

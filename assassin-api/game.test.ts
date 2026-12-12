@@ -13,7 +13,8 @@ const fresh = () => new Game(new Database(":memory:", { strict: true }));
 
 /** A game on, with everyone signed in on a phone, and their tokens by name. */
 function party(names = GUESTS, tasks = TASKS) {
-  const game = fresh();
+  const db = new Database(":memory:", { strict: true });
+  const game = new Game(db);
   game.setGuests(names);
   const tokens = new Map(names.map((name) => [name, game.join(name).token]));
   game.start(tasks);
@@ -55,7 +56,7 @@ function party(names = GUESTS, tasks = TASKS) {
     game.answer(token(name), true);
     return hunter ?? "";
   };
-  return { game, token, me, hunts, targets, claim, kill };
+  return { db, game, token, me, hunts, targets, claim, kill };
 }
 
 /** The players in ring order, from `start`, by following targets. */
@@ -803,7 +804,7 @@ describe("migrations", () => {
       task: "Nod",
     });
     expect(() => game.join("ANN")).toThrow("That name is on another phone");
-    expect(version(db)).toBe(6);
+    expect(version(db)).toBe(7);
     // Every reference points at a table that exists.
     const schema = db
       .query<{ sql: string }, []>("select sql from sqlite_master")
@@ -832,7 +833,7 @@ describe("migrations", () => {
       "insert into kills (hunter, target, task1, task2, pick, at) values (2, 3, 'Sing', 'Nod', 1, 1)",
     );
     const game = new Game(db);
-    expect(version(db)).toBe(6);
+    expect(version(db)).toBe(7);
     expect(game.me("ann")).toMatchObject({
       target: { name: "Bo" },
       options: ["Wave", "Bow"],
@@ -858,7 +859,7 @@ describe("migrations", () => {
        values (1, 'Ann Lee', 'ann', 'p'), (2, 'Bo', 'bo', null), (3, 'Cy', null, null)`,
     );
     const game = new Game(db);
-    expect(version(db)).toBe(6);
+    expect(version(db)).toBe(7);
     expect(game.host()).toMatchObject({
       phase: "lobby",
       players: [
@@ -872,5 +873,120 @@ describe("migrations", () => {
     if (ann.state !== "hunting") throw new Error("not hunting");
     expect(ann).toMatchObject({ target: { name: "Bo" }, task: null });
     expect(ann.options[0]).not.toBe(ann.options[1]);
+  });
+});
+
+describe("zombie mode", () => {
+  /** A party with Bo out, and Bo's page as a zombie. */
+  const zombieParty = () => {
+    const p = party();
+    p.kill("Bo");
+    const zombie = () => {
+      const bo = p.me("Bo");
+      if (bo.state !== "out") throw new Error("Bo isn't out");
+      return bo;
+    };
+    return { ...p, zombie };
+  };
+
+  test("a player who's out rises with a card: a player still in, a task from the bank, five minutes", () => {
+    const { game, token, zombie, targets } = zombieParty();
+    expect(zombie()).toMatchObject({ bites: 0, zombie: null, rested: false });
+    expect(() => game.rise(token("Ann"))).toThrow("You're still in");
+    const before = Date.now();
+    game.rise(token("Bo"));
+    const card = zombie().zombie;
+    expect(Object.keys(targets())).toContain(card?.prey.name ?? "");
+    expect(BANK).toContain(card?.task ?? "");
+    expect(card?.until).toBeGreaterThanOrEqual(before + 5 * 60_000);
+    expect(card?.claimed).toBe(false);
+    expect(() => game.rise(token("Bo"))).toThrow("You rose already");
+  });
+
+  test("a bite the prey says yes to scores a point and deals a new card; no changes nothing", () => {
+    const { game, token, me, zombie, targets } = zombieParty();
+    expect(() => game.bite(token("Bo"))).toThrow("Rise first");
+    game.rise(token("Bo"));
+    const prey = zombie().zombie?.prey.name ?? "";
+    game.bite(token("Bo"));
+    expect(zombie().zombie?.claimed).toBe(true);
+    expect(me(prey)).toMatchObject({ bitten: "Bo", asked: null });
+    game.bitten(token(prey), false);
+    expect(zombie()).toMatchObject({
+      bites: 0,
+      zombie: { prey: { name: prey } },
+    });
+    expect(me(prey)).toMatchObject({ bitten: null });
+    const ring = targets();
+    game.bite(token("Bo"));
+    game.bitten(token(prey), true);
+    expect(zombie().bites).toBe(1);
+    expect(zombie().zombie?.prey.name).not.toBe(prey);
+    expect(zombie().zombie?.claimed).toBe(false);
+    expect(targets()).toEqual(ring);
+    expect(game.board().players.find((p) => p.name === "Bo")).toMatchObject({
+      kills: 1,
+      out: true,
+    });
+    expect(() => game.bitten(token(prey), true)).toThrow(
+      "No zombie says they got you",
+    );
+  });
+
+  test("time runs out: the zombie rests for good, unless their claim was in", () => {
+    const { db, game, token, zombie } = zombieParty();
+    game.rise(token("Bo"));
+    const prey = zombie().zombie?.prey.name ?? "";
+    game.bite(token("Bo"));
+    db.run("update players set prey_until = 1 where name = 'Bo'");
+    expect(zombie()).toMatchObject({
+      rested: false,
+      zombie: { claimed: true },
+    });
+    game.bitten(token(prey), true);
+    expect(zombie()).toMatchObject({ bites: 1, rested: false });
+    db.run("update players set prey_until = 1 where name = 'Bo'");
+    expect(zombie()).toMatchObject({ bites: 1, rested: true, zombie: null });
+    expect(() => game.bite(token("Bo"))).toThrow("Your time ran out");
+    expect(() => game.rise(token("Bo"))).toThrow("You rose already");
+  });
+
+  test("a prey who goes out in the ring gets the zombie a new card", () => {
+    const { db, game, token, zombie, kill } = zombieParty();
+    game.rise(token("Bo"));
+    const prey = zombie().zombie?.prey.name ?? "";
+    game.bite(token("Bo"));
+    db.run("update players set prey_until = ? where name = 'Bo'", [
+      Date.now() + 1000,
+    ]);
+    kill(prey);
+    expect(() => game.bite(token("Bo"))).toThrow("They're out. Look again");
+    const card = zombie().zombie;
+    expect(card?.prey.name).not.toBe(prey);
+    expect(card?.claimed).toBe(false);
+    expect(card?.until).toBeGreaterThan(Date.now() + 4 * 60_000);
+  });
+
+  test("undo brings a zombie back as a player, with their points", () => {
+    const { game, token, me, zombie } = zombieParty();
+    game.rise(token("Bo"));
+    const prey = zombie().zombie?.prey.name ?? "";
+    game.bite(token("Bo"));
+    game.bitten(token(prey), true);
+    game.undo(lastKill(game));
+    expect(me("Bo")).toMatchObject({ state: "hunting", bitten: null });
+    expect(game.board().players.find((p) => p.name === "Bo")?.kills).toBe(1);
+  });
+
+  test("a new game clears zombies and their points; an ended game stops them", () => {
+    const { game, token, zombie, kill } = zombieParty();
+    game.rise(token("Bo"));
+    for (const name of ["Cy", "Di", "Ed"]) kill(name);
+    expect(game.board().phase).toBe("over");
+    expect(zombie()).toMatchObject({ zombie: null });
+    expect(() => game.bite(token("Bo"))).toThrow("The game is over");
+    game.reset();
+    game.start(TASKS);
+    expect(game.board().players.every((p) => p.kills === 0)).toBe(true);
   });
 });
