@@ -221,7 +221,10 @@ const GuestList = ({
   password: string;
 }) => {
   const saved = host.players.map((p) => p.name);
-  const [names, setNames] = useState(() => saved.join("\n"));
+  // The saved list, kept up to date, until the host types: then their draft
+  // till it saves.
+  const [draft, setDraft] = useState<string | null>(null);
+  const names = draft ?? saved.join("\n");
   const [refusal, setRefusal] = useState<string | null>(null);
   const changed = lines(names).join("\n") !== saved.join("\n");
 
@@ -240,10 +243,16 @@ const GuestList = ({
       return;
     setRefusal(null);
     act(() =>
-      api.guests(password, list).catch((err: Error) => {
-        setRefusal(err.message);
-        return api.host(password);
-      }),
+      api.guests(password, list).then(
+        (next) => {
+          setDraft(null);
+          return next;
+        },
+        (err: Error) => {
+          setRefusal(err.message);
+          return api.host(password);
+        },
+      ),
     );
   };
 
@@ -253,7 +262,7 @@ const GuestList = ({
       hint="One name per line. Guests sign in with these names."
       value={names}
       onChange={(next) => {
-        setNames(next);
+        setDraft(next);
         setRefusal(null);
       }}
     >
