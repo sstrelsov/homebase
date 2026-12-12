@@ -16,10 +16,11 @@ import {
   session,
 } from "./api";
 import css from "./assassin.module.css";
+import Framing from "./Framing";
 import { WebsiteGuest } from "./Menu";
 import Paper, { Portrait } from "./Paper";
 import SignIn from "./SignIn";
-import { shrink } from "./selfie";
+import { type Crop, shrink } from "./selfie";
 import { usePoll } from "./usePoll";
 
 const MenuLink = () => (
@@ -85,7 +86,10 @@ const Envelope = ({
   );
 };
 
-/** The first time in: a photo of the guest, taken now or from their photos. */
+/**
+ * The first time in: a photo of the guest, taken now or from their photos,
+ * then framed in the portrait's oval. Nothing is sent until they use it.
+ */
 const PhotoStep = ({
   me,
   busy,
@@ -94,34 +98,57 @@ const PhotoStep = ({
 }: {
   me: Me;
   busy: boolean;
-  onPhoto: (photo: File) => void;
+  onPhoto: (photo: File, crop: Crop) => void;
   alert: ReactNode;
 }) => {
+  const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null);
+  // Lets go of the photo's address once it's off screen.
+  useEffect(() => {
+    if (photo) return () => URL.revokeObjectURL(photo.url);
+  }, [photo]);
+
   const pick = (e: ChangeEvent<HTMLInputElement>) => {
-    const photo = e.target.files?.[0];
+    const file = e.target.files?.[0];
     // So the same photo picked again still counts.
     e.target.value = "";
-    if (photo) onPhoto(photo);
+    if (file) setPhoto({ file, url: URL.createObjectURL(file) });
   };
   return (
     <Paper foot={<MenuLink />}>
       <h1 className={css.title}>Portrait</h1>
-      <Portrait face={me} className={css.sitter} />
-      <span className={`${css.script} ${css.sitterName}`}>{me.name}</span>
-      <label className={css.button}>
-        Take photo
-        <input
-          type="file"
-          accept="image/*"
-          capture="user"
-          disabled={busy}
-          onChange={pick}
+      {photo ? (
+        <Framing
+          key={photo.url}
+          src={photo.url}
+          busy={busy}
+          onUse={(crop) => onPhoto(photo.file, crop)}
+          onRetake={() => setPhoto(null)}
         />
-      </label>
-      <label className={css.button}>
-        Choose photo
-        <input type="file" accept="image/*" disabled={busy} onChange={pick} />
-      </label>
+      ) : (
+        <>
+          <Portrait face={me} className={css.sitter} />
+          <span className={`${css.script} ${css.sitterName}`}>{me.name}</span>
+          <label className={css.button}>
+            Take photo
+            <input
+              type="file"
+              accept="image/*"
+              capture="user"
+              disabled={busy}
+              onChange={pick}
+            />
+          </label>
+          <label className={css.button}>
+            Choose photo
+            <input
+              type="file"
+              accept="image/*"
+              disabled={busy}
+              onChange={pick}
+            />
+          </label>
+        </>
+      )}
       {alert}
     </Paper>
   );
@@ -225,9 +252,9 @@ const Playing = ({ mine, signOut }: { mine: Session; signOut: () => void }) => {
         me={me}
         busy={busy}
         alert={alert}
-        onPhoto={(photo) =>
+        onPhoto={(photo, crop) =>
           act(async () => {
-            await api.photo(token, await shrink(photo));
+            await api.photo(token, await shrink(photo, crop));
             return api.me(token);
           })
         }

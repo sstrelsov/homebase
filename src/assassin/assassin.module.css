@@ -251,6 +251,35 @@
   margin-top: 1.4em;
 }
 
+/* The photo step's oval, to drag the photo into place and pinch to zoom */
+.framing {
+  width: 72%;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.framing img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  pointer-events: none;
+}
+
+.fit {
+  margin: 1.1em 0 0;
+  font-style: italic;
+  font-size: 1.15em;
+  color: var(--muted);
+}
+
+.fit + .button {
+  margin-top: 1.4em;
+}
+
 .end {
   margin-top: 0.6em;
 }
