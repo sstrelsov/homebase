@@ -17,7 +17,7 @@ import {
 } from "./api";
 import css from "./assassin.module.css";
 import Framing from "./Framing";
-import { WebsiteGuest } from "./Menu";
+import Menu from "./Menu";
 import Paper, { Portrait } from "./Paper";
 import SignIn from "./SignIn";
 import { type Crop, shrink } from "./selfie";
@@ -359,6 +359,6 @@ const GameGuest = () => {
 };
 
 /** /27: the drink menu on the website, and the game on the home Wi-Fi. */
-const Guest = () => (ON_WEBSITE ? <WebsiteGuest /> : <GameGuest />);
+const Guest = () => (ON_WEBSITE ? <Menu /> : <GameGuest />);
 
 export default Guest;

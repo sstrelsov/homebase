@@ -281,7 +281,6 @@ describe("starting", () => {
     );
     game.setGuests(["Ann", "Bo"]);
     game.join("Ann");
-    game.login("Bo"); // the website doesn't count
     expect(() => game.start(TASKS)).toThrow(
       "At least 2 guests must sign in first",
     );
@@ -325,7 +324,7 @@ describe("the guest list", () => {
     expect(game.host().players.map((p) => p.name)).toEqual(["Ann Lee", "Cy"]);
     expect(game.me(ann)).toMatchObject({ name: "Ann Lee", photo });
     expect(() => game.me(bo)).toThrow("Sign in again");
-    expect(() => game.login("Bo")).toThrow("Not on the list");
+    expect(() => game.join("Bo")).toThrow("Not on the list");
   });
 
   test("takes a guest's selfie off with them", () => {
@@ -345,8 +344,7 @@ describe("the guest list", () => {
       "Cy",
     ]);
     expect(me("ann lee")).toMatchObject({ name: "Ann Lee", state: "hunting" });
-    expect(game.login("cy")).toEqual({ name: "Cy" });
-    const cy = game.join("Cy").token;
+    const cy = game.join("cy").token;
     const photo = game.setPhoto(cy, JPEG);
     expect(game.me(cy)).toMatchObject({ state: "late", photo });
     game.reset();
@@ -390,20 +388,12 @@ describe("signing in", () => {
 
   test("finds a guest whatever the case, spacing or apostrophe", () => {
     const game = listed();
-    expect(game.login("  ann   LEE ").name).toBe("Ann Lee");
+    expect(game.join("  ann   LEE ").name).toBe("Ann Lee");
     expect(game.join("d’angelo").name).toBe("D'Angelo");
   });
 
   test("turns away a name not on the list", () => {
-    expect(() => listed().login("Ann")).toThrow("Not on the list");
     expect(() => listed().join("Ann")).toThrow("Not on the list");
-  });
-
-  test("on the website, works on any number of phones, and gives no token", () => {
-    const game = listed();
-    expect(game.login("bo")).toEqual({ name: "Bo" });
-    game.join("Bo");
-    expect(game.login("Bo")).toEqual({ name: "Bo" });
   });
 
   test("to the game, works on one phone until the host frees the name", () => {
@@ -625,7 +615,7 @@ describe("starting over", () => {
     expect(game.host()).toEqual(fresh().host());
     expect(game.board()).toEqual(fresh().board());
     expect(() => game.me(token("Ann"))).toThrow("Sign in again");
-    expect(() => game.login("Ann")).toThrow("Not on the list");
+    expect(() => game.join("Ann")).toThrow("Not on the list");
     expect(() => game.photo(photo)).toThrow("No such photo");
 
     game.setGuests(["Ann", "Bo"]);
@@ -668,7 +658,6 @@ describe("the leaderboard", () => {
     game.setGuests(["Ann", "Bo", "Cy"]);
     game.join("Cy");
     game.join("Ann");
-    game.login("Bo");
     expect(game.board()).toEqual({
       phase: "lobby",
       players: [

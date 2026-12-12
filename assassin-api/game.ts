@@ -229,14 +229,6 @@ export class Game {
     })();
   }
 
-  /**
-   * Checks a name on the website, which only shows the drink menu, on any
-   * number of phones.
-   */
-  login(name: string) {
-    return { name: this.guest(name).name };
-  }
-
   /** Signs a guest in to the game, on one phone, until the host frees them. */
   join(name: string): Session {
     const guest = this.guest(name);

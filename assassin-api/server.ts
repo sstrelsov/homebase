@@ -1,24 +1,19 @@
-// The party game at spencerstrelsov.com/27. Dependency-free Bun, with the
-// game in SQLite (game.ts). One process listens twice:
-//
-// - The website's port, on 127.0.0.1, behind Cloudflare's tunnel at
-//   api27.spencerstrelsov.com, answers only sign-in by name, for the drink
-//   menu on GitHub Pages.
-// - The game's port, on the home network over plain HTTP, serves the game's
-//   pages (the site's build) and its API under /api: the targets, tasks,
-//   selfies, kills, the TV boards and the host page. It answers only private
-//   addresses, and nothing that came through Cloudflare.
+// The party game at /27. Dependency-free Bun, with the game in SQLite
+// (game.ts). It listens on the home network over plain HTTP, and serves the
+// game's pages (the site's build) and its API under /api: the targets,
+// tasks, selfies, kills, the TV boards and the host page. It answers only
+// private addresses, and nothing that came through Cloudflare. The website,
+// on GitHub Pages, shows only the drink menu and calls nothing here.
 import { Database } from "bun:sqlite";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { type NetworkInterfaceInfo, networkInterfaces } from "node:os";
 import { resolve, sep } from "node:path";
 import { Game, MAX_PHOTO, Refusal } from "./game";
 
-// Requests per client per minute. Through the tunnel a whole party can share
-// one address, and each phone checks in every few seconds. The host's routes
-// are tighter, so their password can't be guessed at speed. Through
-// Tailscale Serve every phone shares 127.0.0.1, so the host's limit leaves
-// room for two host pages asking every 4 seconds.
+// Requests per client per minute. Each phone checks in every few seconds.
+// The host's routes are tighter, so their password can't be guessed at
+// speed. Through Tailscale Serve every phone shares 127.0.0.1, so the host's
+// limit leaves room for two host pages asking every 4 seconds.
 const LIMITS = { host: 60, api: 1200 };
 const MAX_JSON = 16 * 1024;
 
@@ -81,25 +76,20 @@ interface Listener {
   hostname: string;
   port: number;
   maxBody: number;
-  /** The client's address, for the rate limits. */
-  client: (req: Request, ip: string) => string;
-  /** Headers for every answer, besides no-store and nosniff. */
-  headers?: (req: Request) => Record<string, string>;
   handle: (req: Request, ip: string) => Promise<Response> | Response;
 }
+
+/** Headers every answer gets, unless it sets its own. */
+const EVERY_ANSWER = {
+  "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+};
 
 /**
  * A server with the rate limits, the error answers and the headers every
  * answer gets. A Refusal becomes its status and message.
  */
-function listen({
-  hostname,
-  port,
-  maxBody,
-  client,
-  headers,
-  handle,
-}: Listener) {
+function listen({ hostname, port, maxBody, handle }: Listener) {
   const windows = new Map<string, { start: number; count: number }>();
   const overLimit = (key: string, limit: number) => {
     const now = Date.now();
@@ -121,19 +111,12 @@ function listen({
     port,
     maxRequestBodySize: maxBody,
     async fetch(req, server) {
-      const all = {
-        ...headers?.(req),
-        "cache-control": "no-store",
-        "x-content-type-options": "nosniff",
-      };
-      if (req.method === "OPTIONS")
-        return new Response(null, { status: 204, headers: all });
       const ip = server.requestIP(req)?.address ?? "";
-      const bucket = /^(\/api)?\/host(\/|$)/.test(new URL(req.url).pathname)
+      const bucket = /^\/api\/host(\/|$)/.test(new URL(req.url).pathname)
         ? "host"
         : "api";
       let res: Response;
-      if (overLimit(`${bucket}:${client(req, ip)}`, LIMITS[bucket]))
+      if (overLimit(`${bucket}:${ip}`, LIMITS[bucket]))
         res = fail(429, "Too many tries. Wait a minute");
       else
         try {
@@ -145,55 +128,9 @@ function listen({
             res = fail(500, "Something broke");
           }
         }
-      for (const [name, value] of Object.entries(all))
+      for (const [name, value] of Object.entries(EVERY_ANSWER))
         if (!res.headers.has(name)) res.headers.set(name, value);
       return res;
-    },
-  });
-}
-
-/**
- * The website's port: sign-in by name, for the site's origins. Loopback
- * only, so Cloudflare's tunnel is its one way in.
- */
-export function servePublic(options: {
-  game: Game;
-  /** Site origins allowed to call it from a browser. */
-  origins: string[];
-  /** 0 picks a free port. */
-  port: number;
-}) {
-  const { game, origins } = options;
-  return listen({
-    hostname: "127.0.0.1",
-    port: options.port,
-    maxBody: MAX_JSON,
-    // Only the tunnel (or this machine) reaches a loopback port, so
-    // Cloudflare's client address can be trusted.
-    client: (req, ip) => req.headers.get("cf-connecting-ip") || ip,
-    headers(req): Record<string, string> {
-      const origin = req.headers.get("origin") ?? "";
-      if (!origins.includes(origin)) return { vary: "origin" };
-      return {
-        vary: "origin",
-        "access-control-allow-origin": origin,
-        "access-control-allow-methods": "GET, POST",
-        "access-control-allow-headers": "content-type",
-        "access-control-max-age": "86400",
-      };
-    },
-    async handle(req) {
-      const { pathname } = new URL(req.url);
-      switch (`${req.method} ${pathname}`) {
-        case "GET /health":
-          return new Response("ok");
-        case "POST /login": {
-          const data = await json(req);
-          if (typeof data.name !== "string") return fail(400, "Type your name");
-          return Response.json(game.login(data.name));
-        }
-      }
-      return fail(404, "Not found");
     },
   });
 }
@@ -335,7 +272,6 @@ export function serveGame(options: {
     hostname,
     port: options.port,
     maxBody: MAX_PHOTO + 1024,
-    client: (_, ip) => ip,
     handle(req, ip) {
       // The tunnel never points here; refuse anything that came through it
       // anyway, or from outside the home network.
@@ -366,11 +302,6 @@ if (import.meta.main) {
   const db = new Database(env("DATABASE_FILE"), { create: true, strict: true });
   db.run("pragma journal_mode = wal");
   const game = new Game(db);
-  const site = servePublic({
-    game,
-    origins: env("ALLOWED_ORIGINS").split(","),
-    port: Number(process.env.PORT ?? 3927),
-  });
   const party = serveGame({
     game,
     password: env("ADMIN_PASSWORD"),
@@ -378,7 +309,5 @@ if (import.meta.main) {
     hostname: process.env.GAME_HOST,
     site: process.env.SITE_DIR,
   });
-  console.log(
-    `Website's API on 127.0.0.1:${site.port}; the game on ${party.hostname}:${party.port}`,
-  );
+  console.log(`The game on ${party.hostname}:${party.port}`);
 }

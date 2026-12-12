@@ -31,9 +31,9 @@ PG_PORT=5499
 # vite.config.mts proxies /stached-api here. On the Studio the live API has
 # 3999, so pick another there: STACHED_API_PORT=3998 make phone.
 export STACHED_API_PORT="${STACHED_API_PORT:-3999}"
-# The party game's two ports (the live game on the Studio has 3927 and 2727):
-# vite.config.mts proxies /assassin-api to the website's and /api to the game's.
-export ASSASSIN_API_PORT=3926 ASSASSIN_GAME_PORT=2726
+# The party game's port (the live game on the Studio has 2727): vite.config.mts
+# proxies /api to it.
+export ASSASSIN_GAME_PORT=2726
 WEB_PORT=5190
 HTTPS_PORT=8443
 DATA=.phone
@@ -51,12 +51,10 @@ if nc -z 127.0.0.1 "$STACHED_API_PORT" 2>/dev/null; then
   echo "       Pick another port with STACHED_API_PORT=3998." >&2
   exit 1
 fi
-for port in "$ASSASSIN_API_PORT" "$ASSASSIN_GAME_PORT"; do
-  if nc -z 127.0.0.1 "$port" 2>/dev/null; then
-    echo "phone: something already listens on :$port (another make phone run?)." >&2
-    exit 1
-  fi
-done
+if nc -z 127.0.0.1 "$ASSASSIN_GAME_PORT" 2>/dev/null; then
+  echo "phone: something already listens on :$ASSASSIN_GAME_PORT (another make phone run?)." >&2
+  exit 1
+fi
 if tailscale serve status --json 2>/dev/null | grep -q "\"$HTTPS_PORT\""; then
   echo "phone: Tailscale already serves :$HTTPS_PORT." >&2
   echo "       Free it with: tailscale serve --https=$HTTPS_PORT off" >&2
@@ -125,14 +123,13 @@ ENV
 # Sourced, not --env-file, so these win over anything set in your shell.
 (cd stached-api && set -a && . "../$DATA/api.env" && exec bun server.ts) &
 # The party game at /27: a fresh game every run, host password admin. Its
-# game port stays on loopback; Tailscale Serve reaches it through Vite.
+# port stays on loopback; Tailscale Serve reaches it through Vite.
 rm -f "$DATA"/assassin.sqlite*
 (cd assassin-api && DATABASE_FILE="../$DATA/assassin.sqlite" ADMIN_PASSWORD=admin \
-  ALLOWED_ORIGINS="http://localhost:$WEB_PORT" PORT="$ASSASSIN_API_PORT" \
   GAME_PORT="$ASSASSIN_GAME_PORT" GAME_HOST=127.0.0.1 exec bun server.ts) &
 if [ -n "$PREVIEW" ]; then
   echo "phone: building with link previews pointing at $site"
-  STACHED_SITE="$site" VITE_STACHED_API=/stached-api VITE_ASSASSIN_API=/assassin-api \
+  STACHED_SITE="$site" VITE_STACHED_API=/stached-api \
     bun run build >/dev/null
   node_modules/.bin/vite preview --host 127.0.0.1 --port "$WEB_PORT" --strictPort &
 else
