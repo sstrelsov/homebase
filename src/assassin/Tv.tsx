@@ -103,7 +103,7 @@ const Tableau = () => {
         <Count board={board} />
         <div>
           <p className={`${css.sc} ${css.tvLabel}`}>
-            {board.phase === "lobby" ? "Here" : "Caught"}
+            {board.phase === "lobby" ? "Here" : "Kills"}
           </p>
           <ul
             className={`${css.board} ${board.players.length > TWO_COLUMNS ? css.many : ""}`}
