@@ -10,7 +10,7 @@ export interface Crop {
 }
 
 /**
- * The part of a photo from the phone that the guest framed in the oval,
+ * The part of a photo from the phone that the guest framed in the circle,
  * shrunk to SIZE pixels on its longest side and re-encoded as a JPEG through
  * a canvas, which leaves its EXIF data behind, location included. An <img>
  * turns the photo upright first, as its EXIF says, so the canvas draws it

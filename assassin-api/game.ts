@@ -65,8 +65,6 @@ const MAX_GUESTS = 200;
 const MAX_NAME = 24;
 const MAX_TASKS = 100;
 const MAX_TASK = 100;
-/** Kills on the leaderboard. */
-const RECENT_KILLS = 5;
 /** A selfie's largest size. The site sends about 50 KB, at 512 pixels. */
 export const MAX_PHOTO = 300 * 1024;
 
@@ -415,33 +413,38 @@ export class Game {
     })();
   }
 
+  /**
+   * The TV's board. During a game it keeps the game secret: it says how many
+   * are left and each player's kills, but nothing of who is out or who got
+   * whom, until the end reveals it all.
+   */
   board(): Board {
-    const { guests, players, kills, alive, gotBy, phase, name } = this.load();
-    const shown =
-      phase === "lobby" ? guests.filter((guest) => guest.token) : players;
+    const { guests, players, kills, alive, phase, name } = this.load();
+    const byName = (a: Face, b: Face) => a.name.localeCompare(b.name);
+    if (phase === "lobby")
+      return {
+        phase,
+        players: guests
+          .filter((guest) => guest.token)
+          .map(face)
+          .sort(byName),
+      };
+    const ranked = players
+      .map((player) => ({
+        ...face(player),
+        kills: kills.filter((kill) => kill.hunter === player.id).length,
+      }))
+      .sort((a, b) => b.kills - a.kills || byName(a, b));
+    if (phase === "on") return { phase, left: alive.length, players: ranked };
     return {
       phase,
-      left: alive.length,
-      winner: phase === "over" ? alive[0].name : null,
-      players: shown
-        .map((player) => ({
-          ...face(player),
-          kills: kills.filter((kill) => kill.hunter === player.id).length,
-          out: gotBy.has(player.id),
-        }))
-        .sort(
-          (a, b) =>
-            b.kills - a.kills ||
-            Number(a.out) - Number(b.out) ||
-            a.name.localeCompare(b.name),
-        ),
-      kills: kills
-        .slice(-RECENT_KILLS)
-        .reverse()
-        .map((kill) => ({
-          hunter: name(kill.hunter),
-          target: name(kill.target),
-        })),
+      winner: face(alive[0]),
+      players: ranked,
+      kills: kills.map((kill) => ({
+        hunter: name(kill.hunter),
+        target: name(kill.target),
+        task: tasks(kill).task ?? "",
+      })),
     };
   }
 

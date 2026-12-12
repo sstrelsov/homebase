@@ -203,12 +203,23 @@ describe("a party, start to finish", () => {
     await api("/answer", { token: phone(first), body: { yes: true } });
     expect(await me(first)).toMatchObject({ state: "out", gotBy: "Ann" });
 
+    // The TV keeps the game secret: how many are left and everyone's kills,
+    // with nothing to tell the one who's out from the rest, and no kill list.
+    expect((await api<Board>("/board")).data).toEqual({
+      phase: "on",
+      left: 3,
+      players: [
+        { name: "Ann", photo, kills: 1 },
+        ...["Bo", "Cy", "Di"].map((name) => ({ name, photo: null, kills: 0 })),
+      ],
+    });
+
     // The host undoes it, and the target is back.
     const seen = (await host()).data.last;
     expect(seen).toMatchObject({ hunter: "Ann", target: first });
     await host("/undo", { kill: seen?.id });
     expect((await me(first)).state).toBe("hunting");
-    expect((await api<Board>("/board")).data.left).toBe(4);
+    expect((await api<Board>("/board")).data).toMatchObject({ left: 4 });
 
     // Bo loses his phone; the host frees his name for another.
     await host("/free", { name: "Bo" });
@@ -232,14 +243,18 @@ describe("a party, start to finish", () => {
       });
       expect(answer.data).toMatchObject({ state: "out", gotBy: "Ann" });
     }
+    // The end reveals it all: the winner, the kills, and each one's task.
     const board = (await api<Board>("/board")).data;
-    expect(board).toMatchObject({ phase: "over", left: 1, winner: "Ann" });
-    expect(board.players[0]).toEqual({
-      name: "Ann",
-      photo,
-      kills: 3,
-      out: false,
-    });
+    if (board.phase !== "over") throw new Error(`The board is ${board.phase}`);
+    expect(board.winner).toEqual({ name: "Ann", photo });
+    expect(board.players[0]).toEqual({ name: "Ann", photo, kills: 3 });
+    expect(board.kills.map((kill) => kill.hunter)).toEqual([
+      "Ann",
+      "Ann",
+      "Ann",
+    ]);
+    for (const kill of board.kills)
+      expect(["Hold my drink", "Wave"]).toContain(kill.task);
     expect((await me("Ann")).state).toBe("won");
 
     // Reset: back to the lobby, everyone still signed in.

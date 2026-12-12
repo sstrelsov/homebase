@@ -13,8 +13,8 @@ interface Point {
 }
 
 /**
- * Where the photo sits in the oval: its zoom, from 1 (just filling the
- * oval's box) to MAX_ZOOM, and the photo's pixel at the oval's center.
+ * Where the photo sits in the circle: its zoom, from 1 (just filling the
+ * circle's box) to MAX_ZOOM, and the photo's pixel at the circle's center.
  */
 interface View extends Point {
   zoom: number;
@@ -29,7 +29,7 @@ const scaleOf = (box: Size, photo: Size, zoom: number) =>
 const clamp = (value: number, low: number, high: number) =>
   Math.min(high, Math.max(low, value));
 
-/** A view within its limits, the photo always covering the oval's box. */
+/** A view within its limits, the photo always covering the circle's box. */
 function within(view: View, box: Size, photo: Size): View {
   const zoom = clamp(view.zoom, 1, MAX_ZOOM);
   const scale = scaleOf(box, photo, zoom);
@@ -50,8 +50,8 @@ const apart = (points: Point[]) =>
   Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
 
 /**
- * The view after the fingers on the oval moved from `before` to `after`
- * (points in the oval's box): one finger drags the photo, two pinch it,
+ * The view after the fingers on the circle moved from `before` to `after`
+ * (points in the circle's box): one finger drags the photo, two pinch it,
  * keeping the photo's pixel between them under them.
  */
 function moved(
@@ -85,9 +85,9 @@ function moved(
 }
 
 /**
- * The photo step's confirmation: the photo in the portrait's oval, centered
+ * The photo step's confirmation: the photo in the portrait's circle, centered
  * and just filling it, to drag into place and pinch to zoom. Use photo keeps
- * the part of the photo the oval's box shows; Retake goes back.
+ * the part of the photo the circle's box shows; Retake goes back.
  */
 const Framing = ({
   src,
@@ -104,7 +104,7 @@ const Framing = ({
   const [box, setBox] = useState<Size | null>(null);
   const [photo, setPhoto] = useState<Size | null>(null);
   const [view, setView] = useState<View | null>(null);
-  /** The fingers on the oval, by pointer id. */
+  /** The fingers on the circle, by pointer id. */
   const fingers = useRef(new Map<number, Point>());
 
   useEffect(() => {
@@ -179,7 +179,7 @@ const Framing = ({
           }
         />
       </div>
-      <p className={css.fit}>Fit your face in the oval</p>
+      <p className={css.fit}>Fit your face in the circle</p>
       <button
         type="button"
         disabled={busy || !shown}

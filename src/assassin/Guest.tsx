@@ -88,7 +88,7 @@ const Envelope = ({
 
 /**
  * The first time in: a photo of the guest, taken now or from their photos,
- * then framed in the portrait's oval. Nothing is sent until they use it.
+ * then framed in the portrait's circle. Nothing is sent until they use it.
  */
 const PhotoStep = ({
   me,
