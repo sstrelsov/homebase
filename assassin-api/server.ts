@@ -254,6 +254,19 @@ export function serveGame(options: {
       case "POST /pick":
         game.pick(token, Number(data.pick));
         return Response.json(game.me(token));
+      case "POST /rise":
+        game.rise(token);
+        return Response.json(game.me(token));
+      case "POST /bite":
+        game.bite(token);
+        return Response.json(game.me(token));
+      case "POST /bitten":
+        if (typeof data.yes !== "boolean") return fail(400, "Answer yes or no");
+        game.bitten(token, data.yes);
+        return Response.json(game.me(token));
+      case "POST /swap":
+        game.swap(token);
+        return Response.json(game.me(token));
       case "POST /claim":
         game.claim(token);
         return Response.json(game.me(token));

@@ -46,6 +46,15 @@ export const api = {
   /** Picks one of the card's two tasks, 1 or 2, for good. */
   pick: (token: string, pick: 1 | 2) =>
     game<Me>("/pick", { token, body: { pick } }),
+  /** Zombie mode: a player who's out rises, with a card. */
+  rise: (token: string) => game<Me>("/rise", { token, body: {} }),
+  /** A zombie's "I got them": asks their prey to say yes. */
+  bite: (token: string) => game<Me>("/bite", { token, body: {} }),
+  /** A player's answer to a zombie who says they got them. */
+  bitten: (token: string, yes: boolean) =>
+    game<Me>("/bitten", { token, body: { yes } }),
+  /** Trades the task picked for a new one, once a card. */
+  swap: (token: string) => game<Me>("/swap", { token, body: {} }),
   /** "I got them": asks the target to say yes. */
   claim: (token: string) => game<Me>("/claim", { token, body: {} }),
   /** The target's answer to their hunter. */

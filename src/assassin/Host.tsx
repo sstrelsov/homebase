@@ -117,7 +117,10 @@ function standing(guest: Guest, host: HostView) {
   );
 }
 
-/** A player's card: its two tasks, with the one they picked marked. */
+/**
+ * A player's card: its two tasks, with the one they picked marked, or the
+ * new one they traded it for.
+ */
 const CardTasks = ({ card }: { card: NonNullable<Guest["card"]> }) => {
   const line = (option: string) => (
     <li
@@ -132,6 +135,9 @@ const CardTasks = ({ card }: { card: NonNullable<Guest["card"]> }) => {
     <ul className={css.picks}>
       {line(card.options[0])}
       {line(card.options[1])}
+      {card.task !== null && !card.options.includes(card.task) && (
+        <li className={css.picked}>{card.task}</li>
+      )}
     </ul>
   );
 };

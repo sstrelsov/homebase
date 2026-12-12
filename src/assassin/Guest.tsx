@@ -142,12 +142,14 @@ const Card = ({
   alert,
   onPick,
   onClaim,
+  onSwap,
 }: {
   me: Hunting;
   busy: boolean;
   alert: ReactNode;
   onPick: (pick: 1 | 2) => void;
   onClaim: () => void;
+  onSwap: () => void;
 }) => {
   const [choice, setChoice] = useState<1 | 2 | null>(null);
   const option = (pick: 1 | 2) => (
@@ -195,12 +197,105 @@ const Card = ({
           {choice ? "Lock it in" : "Pick one"}
         </button>
       )}
+      {/* One trade a card: a task that isn't one of its two is a trade. */}
+      {me.task && !me.claimed && me.options.includes(me.task) && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onSwap}
+          className={css.button}
+        >
+          New task
+        </button>
+      )}
       {alert}
     </Screen>
   );
 };
 
 /** The signed-in guest's game, as it goes. */
+type Gone = Extract<Me, { state: "out" }>;
+
+/** The time now, a second at a time. */
+function useNow() {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
+
+/** Minutes and seconds, as 4:05. */
+const clock = (ms: number) => {
+  const seconds = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+};
+
+/**
+ * A player who's out: who got them, then zombie mode. They rise, and play
+ * for points: a player still in to get, and a task, against the clock.
+ */
+const Out = ({
+  me,
+  busy,
+  alert,
+  onRise,
+  onBite,
+}: {
+  me: Gone;
+  busy: boolean;
+  alert: ReactNode;
+  onRise: () => void;
+  onBite: () => void;
+}) => {
+  const now = useNow();
+  const { zombie } = me;
+  const points = `${me.bites} ${me.bites === 1 ? "point" : "points"}`;
+  if (!zombie)
+    return (
+      <Screen>
+        <Portrait face={me} out className={css.sitter} />
+        <h1 className={`${css.title} ${css.end}`}>{me.gotBy} got you.</h1>
+        {me.rested ? (
+          <p className={css.note}>Time's up. {points} as a zombie.</p>
+        ) : (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onRise}
+            className={css.button}
+          >
+            Rise as a zombie
+          </button>
+        )}
+        {alert}
+      </Screen>
+    );
+  return (
+    <Screen>
+      <p className={css.note}>
+        Zombie · {clock(zombie.until - now)} · {points}
+      </p>
+      <div className={css.card}>
+        <Portrait face={zombie.prey} />
+        <span className={css.name}>{zombie.prey.name}</span>
+        <div className={css.rule} />
+        <span className={css.task}>{zombie.task}</span>
+      </div>
+      <button
+        type="button"
+        disabled={busy || zombie.claimed}
+        onClick={onBite}
+        className={css.button}
+      >
+        {zombie.claimed ? `Waiting for ${zombie.prey.name}` : "I got them"}
+      </button>
+      {alert}
+    </Screen>
+  );
+};
+
 const Playing = ({ mine, signOut }: { mine: Session; signOut: () => void }) => {
   const { token } = mine;
   const load = useCallback(() => api.me(token), [token]);
@@ -248,25 +343,41 @@ const Playing = ({ mine, signOut }: { mine: Session; signOut: () => void }) => {
         </Screen>
       );
     case "out":
+      return (
+        <Out
+          me={me}
+          busy={busy}
+          alert={alert}
+          onRise={() => {
+            if (confirm("Rise as a zombie? You get 5 minutes to get someone."))
+              act(() => api.rise(token));
+          }}
+          onBite={() => act(() => api.bite(token))}
+        />
+      );
     case "won":
       return (
         <Screen>
-          <Portrait face={me} out={me.state === "out"} className={css.sitter} />
-          <h1 className={`${css.title} ${css.end}`}>
-            {me.state === "out" ? `${me.gotBy} got you.` : "You won."}
-          </h1>
+          <Portrait face={me} className={css.sitter} />
+          <h1 className={`${css.title} ${css.end}`}>You won.</h1>
         </Screen>
       );
   }
 
-  if (me.asked)
+  // Their hunter first, then a zombie.
+  const question = me.asked
+    ? { who: me.asked, answer: api.answer }
+    : me.bitten
+      ? { who: `zombie ${me.bitten}`, answer: api.bitten }
+      : null;
+  if (question)
     return (
       <Screen>
-        <h1 className={css.title}>Did {me.asked} get you?</h1>
+        <h1 className={css.title}>Did {question.who} get you?</h1>
         <button
           type="button"
           disabled={busy}
-          onClick={() => act(() => api.answer(token, true))}
+          onClick={() => act(() => question.answer(token, true))}
           className={css.button}
         >
           Yes
@@ -274,7 +385,7 @@ const Playing = ({ mine, signOut }: { mine: Session; signOut: () => void }) => {
         <button
           type="button"
           disabled={busy}
-          onClick={() => act(() => api.answer(token, false))}
+          onClick={() => act(() => question.answer(token, false))}
           className={css.button}
         >
           No
@@ -308,6 +419,10 @@ const Playing = ({ mine, signOut }: { mine: Session; signOut: () => void }) => {
       alert={alert}
       onPick={(pick) => act(() => api.pick(token, pick))}
       onClaim={() => act(() => api.claim(token))}
+      onSwap={() => {
+        if (confirm("Trade your task for a new one? You get one trade."))
+          act(() => api.swap(token));
+      }}
     />
   );
 };

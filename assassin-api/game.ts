@@ -12,6 +12,7 @@
 // hunter back the card they had. The last player in wins.
 import type { Database } from "bun:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
+import { BANK } from "./bank";
 import {
   type Board,
   type Face,
@@ -39,6 +40,8 @@ interface Card {
   task1: string | null;
   task2: string | null;
   pick: number | null;
+  /** The new task the holder traded their pick for (bank.ts), if they did. */
+  swap: string | null;
 }
 
 interface Player extends Card {
@@ -51,6 +54,13 @@ interface Player extends Card {
   seat: number | null;
   /** The target this player says they got, until the target answers. */
   claim: number | null;
+  /** Kills credited by hand, without anyone out (0006_bonus.sql). */
+  bonus: number;
+  /** Zombie mode, once they're out and rise (0007_zombies.sql). */
+  prey: number | null;
+  prey_task: string | null;
+  prey_until: number | null;
+  bites: number;
 }
 
 /** A kill, with the hunter's card from before it (for undo). */
@@ -67,6 +77,8 @@ const MAX_TASKS = 100;
 const MAX_TASK = 100;
 /** Kills on the leaderboard. */
 const RECENT_KILLS = 5;
+/** How long a zombie has to get their prey, in milliseconds. */
+const ZOMBIE_MS = 5 * 60_000;
 /** A selfie's largest size. The site sends about 50 KB, at 512 pixels. */
 export const MAX_PHOTO = 300 * 1024;
 
@@ -87,8 +99,30 @@ function shuffle<T>(items: T[]): T[] {
 /** A card's tasks as players see them: both options, and the one picked. */
 function tasks(card: Card): Tasks {
   const options: [string, string] = [card.task1 ?? "", card.task2 ?? ""];
-  return { options, task: card.pick ? options[card.pick - 1] : null };
+  return {
+    options,
+    task: card.swap ?? (card.pick ? options[card.pick - 1] : null),
+  };
 }
+
+/** A zombie whose time ran out with no claim waiting: done for good. */
+const rested = (player: Player) =>
+  player.prey_until !== null &&
+  Date.now() > player.prey_until &&
+  player.claim === null;
+
+/** The zombie who says they got `player`, first come, if any. */
+const biterOf = (
+  guests: Player[],
+  gotBy: Map<number, number>,
+  player: Player,
+) =>
+  guests.find(
+    (guest) =>
+      gotBy.has(guest.id) &&
+      guest.prey === player.id &&
+      guest.claim === player.id,
+  );
 
 const face = (player: Player): Face => ({
   name: player.name,
@@ -300,7 +334,7 @@ export class Game {
 
     const seats = shuffle(players.map((_, i) => i));
     const seat = this.db.query(
-      "update players set seat = ?, task1 = ?, task2 = ?, pick = null where id = ?",
+      "update players set seat = ?, task1 = ?, task2 = ?, pick = null, swap = null, claim = null, bonus = 0, prey = null, prey_task = null, prey_until = null, bites = 0 where id = ?",
     );
     // Two tasks a card, in deck order, round again past its end: next to
     // each other, so always two different ones.
@@ -316,7 +350,7 @@ export class Game {
     this.db.transaction(() => {
       this.db.run("delete from kills");
       this.db.run(
-        "update players set seat = null, task1 = null, task2 = null, pick = null, claim = null",
+        "update players set seat = null, task1 = null, task2 = null, pick = null, swap = null, claim = null, bonus = 0, prey = null, prey_task = null, prey_until = null, bites = 0",
       );
     })();
   }
@@ -330,6 +364,106 @@ export class Game {
       [pick, player.id],
     );
     if (!changes) throw new Refusal(409, "You picked already");
+  }
+
+  /**
+   * Trades the task the holder locked in for a new one from the bank, once a
+   * card: one no card in play holds, while the bank has one.
+   */
+  swap(token: string) {
+    const { player, alive } = this.inPlay(token);
+    if (!player.pick) throw new Refusal(409, "Pick a task first");
+    if (player.swap) throw new Refusal(409, "You got a new task already");
+    if (player.claim) throw new Refusal(409, "Wait for your target to answer");
+    const held = new Set(alive.flatMap((p) => [p.task1, p.task2, p.swap]));
+    const unseen = BANK.filter((task) => !held.has(task));
+    const [task] = shuffle(
+      unseen.length
+        ? unseen
+        : BANK.filter((task) => task !== player.task1 && task !== player.task2),
+    );
+    this.db.run("update players set swap = ? where id = ?", [task, player.id]);
+  }
+
+  /**
+   * A zombie's next card: a player still in (another than their last prey,
+   * if there is one), a task from the bank, and five minutes. Clears their
+   * claim.
+   */
+  private feed(zombie: Player, alive: Player[]) {
+    const others = alive.filter((player) => player.id !== zombie.prey);
+    const [prey] = shuffle(others.length ? others : alive);
+    const [task] = shuffle(BANK);
+    this.db.run(
+      "update players set prey = ?, prey_task = ?, prey_until = ?, claim = null where id = ?",
+      [prey.id, task, Date.now() + ZOMBIE_MS, zombie.id],
+    );
+  }
+
+  /**
+   * A zombie as they stand, with a new card first if their prey went out
+   * before they got them.
+   */
+  private fed(zombie: Player, alive: Player[], phase: Phase): Player {
+    const lost =
+      phase === "on" &&
+      zombie.prey !== null &&
+      !rested(zombie) &&
+      !alive.some((player) => player.id === zombie.prey);
+    if (!lost) return zombie;
+    this.feed(zombie, alive);
+    return this.db
+      .query<Player, [number]>("select * from players where id = ?")
+      .get(zombie.id) as Player;
+  }
+
+  /** The player on this phone, out, in a game going on: a zombie to be. */
+  private asZombie(token: string) {
+    const game = this.find(token);
+    if (!game.gotBy.has(game.player.id))
+      throw new Refusal(409, "You're still in");
+    if (game.phase !== "on") throw new Refusal(409, "The game is over");
+    return game;
+  }
+
+  /** Zombie mode: a player who's out rises, with a card, to play for points. */
+  rise(token: string) {
+    const { player, alive } = this.asZombie(token);
+    if (player.prey !== null) throw new Refusal(409, "You rose already");
+    this.feed(player, alive);
+  }
+
+  /** A zombie says they got their prey, who's asked to answer. */
+  bite(token: string) {
+    const { player, alive } = this.asZombie(token);
+    if (player.prey === null) throw new Refusal(409, "Rise first");
+    if (rested(player)) throw new Refusal(409, "Your time ran out");
+    // Their page deals the next card as it asks, once it sees this.
+    if (!alive.some((p) => p.id === player.prey))
+      throw new Refusal(409, "They're out. Look again");
+    this.db.run("update players set claim = prey where id = ?", [player.id]);
+  }
+
+  /**
+   * A player still in answers a zombie who says they got them: yes scores
+   * the zombie a point and a new card; no, nothing changes.
+   */
+  bitten(token: string, yes: boolean) {
+    const { player, guests, gotBy, alive } = this.inPlay(token);
+    const zombie = biterOf(guests, gotBy, player);
+    if (!zombie) throw new Refusal(409, "No zombie says they got you");
+    this.db.transaction(() => {
+      if (!yes) {
+        this.db.run("update players set claim = null where id = ?", [
+          zombie.id,
+        ]);
+        return;
+      }
+      this.db.run("update players set bites = bites + 1 where id = ?", [
+        zombie.id,
+      ]);
+      this.feed(zombie, alive);
+    })();
   }
 
   /** The hunter says they got their target, who's asked to answer. */
@@ -359,18 +493,19 @@ export class Game {
         return;
       }
       this.db.run(
-        "insert into kills (hunter, target, task1, task2, pick, at) values (?, ?, ?, ?, ?, ?)",
+        "insert into kills (hunter, target, task1, task2, pick, swap, at) values (?, ?, ?, ?, ?, ?, ?)",
         [
           hunter.id,
           player.id,
           hunter.task1,
           hunter.task2,
           hunter.pick,
+          hunter.swap,
           Date.now(),
         ],
       );
       this.db.run(
-        "update players set task1 = ?, task2 = ?, pick = null, claim = null where id = ?",
+        "update players set task1 = ?, task2 = ?, pick = null, swap = null, claim = null where id = ?",
         [player.task1, player.task2, hunter.id],
       );
       // The target's own claim is moot.
@@ -393,8 +528,13 @@ export class Game {
       // The hunter hunts the one brought back again, so a claim on the
       // target after is void.
       this.db.run(
-        "update players set task1 = ?, task2 = ?, pick = ?, claim = null where id = ?",
-        [last.task1, last.task2, last.pick, last.hunter],
+        "update players set task1 = ?, task2 = ?, pick = ?, swap = ?, claim = null where id = ?",
+        [last.task1, last.task2, last.pick, last.swap, last.hunter],
+      );
+      // The one brought back is no zombie now; their points stay.
+      this.db.run(
+        "update players set claim = null, prey = null, prey_task = null, prey_until = null where id = ?",
+        [last.target],
       );
     })();
   }
@@ -410,7 +550,10 @@ export class Game {
       players: shown
         .map((player) => ({
           ...face(player),
-          kills: kills.filter((kill) => kill.hunter === player.id).length,
+          kills:
+            kills.filter((kill) => kill.hunter === player.id).length +
+            player.bonus +
+            player.bites,
           out: gotBy.has(player.id),
         }))
         .sort(
@@ -430,13 +573,31 @@ export class Game {
   }
 
   me(token: string): Me {
-    const { player, alive, gotBy, phase, name } = this.find(token);
+    const { guests, player, alive, gotBy, phase, name } = this.find(token);
     const me = face(player);
     if (player.seat === null)
       return { ...me, state: phase === "lobby" ? "lobby" : "late" };
     const hunter = gotBy.get(player.id);
-    if (hunter !== undefined)
-      return { ...me, state: "out", gotBy: name(hunter) };
+    if (hunter !== undefined) {
+      const zombie = this.fed(player, alive, phase);
+      const prey = guests.find((guest) => guest.id === zombie.prey);
+      return {
+        ...me,
+        state: "out",
+        gotBy: name(hunter),
+        bites: zombie.bites,
+        zombie:
+          prey && phase === "on" && !rested(zombie)
+            ? {
+                prey: face(prey),
+                task: zombie.prey_task ?? "",
+                until: zombie.prey_until ?? 0,
+                claimed: zombie.claim === prey.id,
+              }
+            : null,
+        rested: rested(zombie),
+      };
+    }
     if (phase === "over") return { ...me, state: "won" };
     const target = targetOf(alive, player);
     const huntedBy = hunterOf(alive, player);
@@ -447,6 +608,7 @@ export class Game {
       ...tasks(player),
       claimed: player.claim === target.id,
       asked: huntedBy.claim === player.id ? huntedBy.name : null,
+      bitten: biterOf(guests, gotBy, player)?.name ?? null,
     };
   }
 

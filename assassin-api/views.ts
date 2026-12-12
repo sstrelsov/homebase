@@ -39,6 +39,18 @@ export interface Tasks {
   task: string | null;
 }
 
+/**
+ * A zombie's card (zombie mode): a player still in to get, and a task, till
+ * `until` (milliseconds since 1970).
+ */
+export interface Zombie {
+  prey: Face;
+  task: string;
+  until: number;
+  /** They said they got their prey, who hasn't answered yet. */
+  claimed: boolean;
+}
+
 /** A player as anyone sees them: `photo` is a selfie's id, if they took one. */
 export interface Face {
   name: string;
@@ -75,8 +87,19 @@ export type Me = Face &
         claimed: boolean;
         /** Their hunter, while they say they got them and they haven't answered. */
         asked: string | null;
+        /** A zombie who says they got them, while they haven't answered. */
+        bitten: string | null;
       })
-    | { state: "out"; gotBy: string }
+    | {
+        state: "out";
+        gotBy: string;
+        /** Points as a zombie. */
+        bites: number;
+        /** Their zombie card: null before they rise, and once they rest. */
+        zombie: Zombie | null;
+        /** Their time as a zombie ran out: they're done for good. */
+        rested: boolean;
+      }
     | /** The last one in. */ { state: "won" }
   );
 
