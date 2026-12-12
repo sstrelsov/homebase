@@ -54,6 +54,8 @@ interface Player extends Card {
   seat: number | null;
   /** The target this player says they got, until the target answers. */
   claim: number | null;
+  /** Kills credited by hand, without anyone out (0006_bonus.sql). */
+  bonus: number;
 }
 
 /** A kill, with the hunter's card from before it (for undo). */
@@ -306,7 +308,7 @@ export class Game {
 
     const seats = shuffle(players.map((_, i) => i));
     const seat = this.db.query(
-      "update players set seat = ?, task1 = ?, task2 = ?, pick = null, swap = null where id = ?",
+      "update players set seat = ?, task1 = ?, task2 = ?, pick = null, swap = null, bonus = 0 where id = ?",
     );
     // Two tasks a card, in deck order, round again past its end: next to
     // each other, so always two different ones.
@@ -322,7 +324,7 @@ export class Game {
     this.db.transaction(() => {
       this.db.run("delete from kills");
       this.db.run(
-        "update players set seat = null, task1 = null, task2 = null, pick = null, swap = null, claim = null",
+        "update players set seat = null, task1 = null, task2 = null, pick = null, swap = null, claim = null, bonus = 0",
       );
     })();
   }
@@ -436,7 +438,9 @@ export class Game {
       players: shown
         .map((player) => ({
           ...face(player),
-          kills: kills.filter((kill) => kill.hunter === player.id).length,
+          kills:
+            kills.filter((kill) => kill.hunter === player.id).length +
+            player.bonus,
           out: gotBy.has(player.id),
         }))
         .sort(

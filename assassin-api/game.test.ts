@@ -667,6 +667,26 @@ describe("the winner", () => {
 });
 
 describe("the leaderboard", () => {
+  test("counts kills credited by hand, with no one out, till the next game", () => {
+    const db = new Database(":memory:", { strict: true });
+    const game = new Game(db);
+    game.setGuests(["Ann", "Bo", "Cy"]);
+    for (const name of ["Ann", "Bo", "Cy"]) game.join(name);
+    game.start(TASKS);
+    db.run("update players set bonus = 1 where name = 'Ann'");
+    const board = game.board();
+    expect(board.left).toBe(3);
+    expect(board.kills).toEqual([]);
+    expect(board.players[0]).toMatchObject({
+      name: "Ann",
+      kills: 1,
+      out: false,
+    });
+    game.reset();
+    game.start(TASKS);
+    expect(game.board().players.every((p) => p.kills === 0)).toBe(true);
+  });
+
   test("in the lobby, shows the guests signed in to the game", () => {
     const game = fresh();
     game.setGuests(["Ann", "Bo", "Cy"]);
@@ -783,7 +803,7 @@ describe("migrations", () => {
       task: "Nod",
     });
     expect(() => game.join("ANN")).toThrow("That name is on another phone");
-    expect(version(db)).toBe(5);
+    expect(version(db)).toBe(6);
     // Every reference points at a table that exists.
     const schema = db
       .query<{ sql: string }, []>("select sql from sqlite_master")
@@ -812,7 +832,7 @@ describe("migrations", () => {
       "insert into kills (hunter, target, task1, task2, pick, at) values (2, 3, 'Sing', 'Nod', 1, 1)",
     );
     const game = new Game(db);
-    expect(version(db)).toBe(5);
+    expect(version(db)).toBe(6);
     expect(game.me("ann")).toMatchObject({
       target: { name: "Bo" },
       options: ["Wave", "Bow"],
@@ -838,7 +858,7 @@ describe("migrations", () => {
        values (1, 'Ann Lee', 'ann', 'p'), (2, 'Bo', 'bo', null), (3, 'Cy', null, null)`,
     );
     const game = new Game(db);
-    expect(version(db)).toBe(5);
+    expect(version(db)).toBe(6);
     expect(game.host()).toMatchObject({
       phase: "lobby",
       players: [

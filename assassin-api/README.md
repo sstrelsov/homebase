@@ -52,6 +52,7 @@ phone ─► spencerstrelsov.com/27              phone ─► http://192.168.4.5
 - **The host page shows each card** of the players still in: whom they hunt, both tasks, and the one they picked.
 - **Undo and end.** The host page undoes the last kill (the one it shows, so a kill made since is never undone by mistake), which gives the hunter back the card they had, as they'd picked it. End the game goes back to setup; everyone stays signed in, with their photo. Undo, End the game and Sign out each ask first.
 - **The leaderboard** (`/27/tv`) shows the guests signed in and a big QR code before a game; then how many are left, each player's photo and kills, the last five kills, and the winner. It checks for news every 4 seconds, as do the guests' pages and the host page, while they're on screen. Its QR code opens the game at the Studio's home Wi-Fi address, which the server finds itself (`GET /api/address`, from its first private IPv4 address that isn't Tailscale's), so the TV can open the board from either address.
+- **A kill credited by hand.** `players.bonus` adds to a player's kills on the board without putting anyone out, for a kill the game missed (at the party, one made just before the targets were reshuffled). Set it in the database, after a backup; a new game clears it.
 
 ## The look
 
